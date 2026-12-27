@@ -3,11 +3,14 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
     PYTHONUNBUFFERED=1 \
     ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions \
-    ECMWFLIBS_ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions
+    ECMWFLIBS_ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions \
+    ECMWFLIBS_ECCODES=/usr/lib/x86_64-linux-gnu/libeccodes.so.0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-eccodes libeccodes-tools python3-pip dpkg-dev ca-certificates curl \
+    python3 python3-eccodes libeccodes0 libeccodes-tools python3-pip dpkg-dev ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
+
+RUN test -e /usr/lib/x86_64-linux-gnu/libeccodes.so.0 && ldconfig
 
 WORKDIR /app
 COPY package*.json ./

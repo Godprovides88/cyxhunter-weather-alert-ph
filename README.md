@@ -177,7 +177,7 @@ ECMWF Open Data is GRIB2 and is distributed under CC BY 4.0; the provider publis
 
 Use Docker to reproduce the production decoder environment: `docker build -t cyxhunter-weather-alert-ph .` then `docker run -p 3000:3000 -e WEATHER_USER_AGENT="CYXHUNTER WEATHER ALERT PH (contact: your-email@example.com)" cyxhunter-weather-alert-ph`.
 
-## v1.2.2 — Docker ecCodes runtime dependency fix
+## v1.2.3 — Docker ecCodes runtime dependency fix
 
 - Adds a live ECMWF Open Data adapter using the official `ecmwf-opendata` client. It requests selected surface fields at 24-hour forecast steps and decodes them with ecCodes.
 - Adds a NOAA NOMADS GFS GRIB-filter adapter for a small Philippine-area subset and decodes downloaded GRIB2 fields with ecCodes.
@@ -185,7 +185,7 @@ Use Docker to reproduce the production decoder environment: `docker build -t cyx
 - DWD ICON remains explicitly disabled pending a tested current catalogue/field mapping and native-grid extraction. JMA GSM remains disabled pending verification of public access, Philippine coverage and reuse terms.
 - No Open-Meteo data is used in the direct consensus route. The existing dashboard weather route continues to use Open-Meteo with MET Norway fallback.
 
-### v1.2.2 validation notes
+### v1.2.3 validation notes
 
 - Adds Debian `dpkg-dev` so `dpkg-architecture` is available to `ecmwflibs` during Python ecCodes binding initialization.
 - Sets `ECMWFLIBS_ECCODES_DEFINITION_PATH` for the Python ecCodes runtime while retaining `ECCODES_DEFINITION_PATH` for system ecCodes tools.
@@ -200,3 +200,8 @@ Official technical references:
 - ECMWF Open Data licence and availability: https://www.ecmwf.int/en/forecasts/datasets/open-data
 - NOAA NOMADS GFS catalogue: https://nomads.ncep.noaa.gov/
 - NOAA NOMADS GRIB filter instructions: https://nomads.ncep.noaa.gov/info.php?page=gribfilter
+
+
+## v1.2.3 ecCodes native library path fix
+
+This release explicitly installs the Debian `libeccodes0` runtime and sets `ECMWFLIBS_ECCODES` to `/usr/lib/x86_64-linux-gnu/libeccodes.so.0`, so the Python bindings can locate the native shared library. The Docker build also checks that this file exists before starting the app. Live ECMWF and NOAA acquisition must still be validated after deployment.
