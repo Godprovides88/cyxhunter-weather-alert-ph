@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.1.0
+# CYXHUNTER WEATHER ALERT PH — v1.1.1
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -103,7 +103,7 @@ Heat-index estimate is not an official PAGASA advisory. Follow PAGASA bulletins 
 6. Test `/api/weather?lat=14.5995&lon=120.9842` and confirm null precipitation probability displays as unavailable in the dashboard.
 
 
-## v1.1.0 — independent multi-model comparison
+## v1.1.1 — independent multi-model comparison
 
 This release preserves the v1.0.4 dashboard, current-conditions endpoint, rainfall/temperature charts, seasonal guidance, NOAA ONI panel, location search, map, and the Open-Meteo → MET Norway fallback path.
 
@@ -141,3 +141,16 @@ Open-Meteo's hosted free API terms and each upstream model's terms must be check
 4. Confirm `daily[].<variable>.count` reflects only valid numeric model values.
 5. Confirm the UI labels one available model as single-model only and does not call it a consensus.
 6. Compare the main dashboard and existing location, map, ENSO, and seasonal features against v1.0.4.
+
+
+## v1.1.1 consensus retrieval reliability
+
+- Forecast model requests are serialized rather than launched concurrently.
+- Successful model responses are cached independently for 30 minutes.
+- Transient concurrency and HTTP 503 failures receive bounded exponential retries.
+- HTTP 429 response text, Retry-After, rate-limit quota headers, and reset hints are retained in model diagnostics.
+- Quota exhaustion triggers a per-model cooldown; the server does not hammer the upstream API with immediate retries.
+- Last successful model data can be served as stale data for up to 24 hours and is labelled accordingly.
+- Duplicate requests for the same location share one in-flight consensus refresh.
+
+The free Open-Meteo API has shared-IP weighted request quotas and concurrency controls. Sequential requests, caching, and respectful retry handling reduce avoidable request bursts but cannot bypass an exhausted shared quota. See https://open-meteo.com/en/terms and https://github.com/open-meteo/open-meteo/blob/main/docs/api-rate-limiting.md.
