@@ -141,7 +141,7 @@ function validCoords(lat,lon) {
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
 }
 app.get('/api/health',(_req,res)=>res.json({
-  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.2.1',runtime:'docker',decoder:'ecCodes',
+  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.2.2',runtime:'docker',decoder:'ecCodes',
   time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON','JMA GSM'],consensusMode:'direct-grib2-adapters'
 }));
 
@@ -304,4 +304,4 @@ app.get('/api/consensus',async(req,res)=>{
 });
 
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.2.1 running on port ${PORT}`));
+app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.2.2 running on port ${PORT}`));

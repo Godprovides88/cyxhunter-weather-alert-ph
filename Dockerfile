@@ -2,10 +2,11 @@ FROM node:22-bookworm-slim
 
 ENV NODE_ENV=production \
     PYTHONUNBUFFERED=1 \
-    ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions
+    ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions \
+    ECMWFLIBS_ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-eccodes libeccodes-tools python3-pip ca-certificates curl \
+    python3 python3-eccodes libeccodes-tools python3-pip dpkg-dev ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
