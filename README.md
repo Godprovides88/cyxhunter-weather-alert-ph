@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.1.1
+# CYXHUNTER WEATHER ALERT PH — v1.2.0
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -28,13 +28,14 @@ npm start
 
 Open `http://localhost:3000`.
 
-## Deploy to Render
+## Deploy to Render (Docker)
 
-1. Extract this ZIP and push the folder contents to a GitHub repository.
-2. In Render, choose **New → Web Service** and connect the repository.
-3. Runtime: Node. Build command: `npm install`. Start command: `npm start`.
-4. The included `render.yaml` can be used as a Blueprint.
-5. No API keys or paid services are required for the configured data sources.
+1. Keep the current v1.1.1 deployment/repository state available for rollback.
+2. Extract this ZIP and push the folder contents to the GitHub repository.
+3. Render must deploy using the included Dockerfile / `render.yaml` (Docker runtime), not the old Node runtime.
+4. Docker installs Node.js, Python 3, ecCodes command-line tools and Python bindings.
+5. Keep `WEATHER_USER_AGENT` configured with a real contact address for MET Norway.
+6. Verify `/api/health` and `/api/decoder-health` after deployment.
 
 ## Data services
 
@@ -154,3 +155,24 @@ Open-Meteo's hosted free API terms and each upstream model's terms must be check
 - Duplicate requests for the same location share one in-flight consensus refresh.
 
 The free Open-Meteo API has shared-IP weighted request quotas and concurrency controls. Sequential requests, caching, and respectful retry handling reduce avoidable request bursts but cannot bypass an exhausted shared quota. See https://open-meteo.com/en/terms and https://github.com/open-meteo/open-meteo/blob/main/docs/api-rate-limiting.md.
+
+
+## v1.2.0 — Docker and ecCodes GRIB2 foundation
+
+This release changes the Render runtime to Docker and installs ECMWF ecCodes plus Python bindings. `scripts/grib_point.py` samples the nearest grid point from an already-downloaded GRIB2 file and returns field metadata, units, valid time and value. The `/api/decoder-health` endpoint verifies the installed decoder.
+
+### Important implementation status
+
+**This is an integration foundation, not a completed live multi-model forecast release.** The direct ECMWF IFS, NOAA GFS and DWD ICON download/selection adapters still require live acquisition tests and field mapping. JMA GSM access, Philippine coverage and reuse terms have not been verified, so JMA is explicitly disabled. `/api/consensus` does not call Open-Meteo and does not fabricate model values; it reports adapters unavailable until each direct source is validated. The existing dashboard weather path (Open-Meteo primary, MET Norway fallback), NOAA ONI and seasonal section are retained.
+
+ECMWF Open Data is GRIB2 and is distributed under CC BY 4.0; the provider publishes data after its real-time dissemination schedule. DWD ICON fields also use GRIB2 and may require DWD-specific ecCodes definitions. NOAA NOMADS supports GRIB-filter/HTTPS workflows; OpenDAP is retired. See official references: ECMWF Open Data, DWD Open Data and NOAA NOMADS service notices.
+
+### New validation endpoints
+
+- `/api/health` — app version and runtime.
+- `/api/decoder-health` — ecCodes installation check.
+- `/api/consensus?lat=14.5995&lon=120.9842` — direct-source adapter status; no consensus until at least two validated independent model feeds return aligned data.
+
+### Local development
+
+Use Docker to reproduce the production decoder environment: `docker build -t cyxhunter-weather-alert-ph .` then `docker run -p 3000:3000 -e WEATHER_USER_AGENT="CYXHUNTER WEATHER ALERT PH (contact: your-email@example.com)" cyxhunter-weather-alert-ph`.

@@ -66,7 +66,7 @@ async function loadConsensus(){
     $('consensusNote').textContent=d.summary.availableModels>=2?
       `Mean and median use only available values for each date and variable. Range shows minimum–maximum model output. ${d.summary.excludedFromConsensus.join(' ')}`:
       d.summary.availableModels===1?'Only one model is available: values are shown for reference, but this is not a multi-model consensus.':
-      'No model data is currently available. The regular dashboard forecast remains separate; try refreshing later.';
+      'Direct GRIB2 source adapters are not yet live-validated in this build. The regular dashboard forecast remains separate and operational.';
   }catch(e){
     $('consensusStatus').textContent='Model comparison unavailable';
     $('consensusMeta').textContent=e.message;
