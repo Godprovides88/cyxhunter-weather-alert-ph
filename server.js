@@ -280,8 +280,8 @@ async function runGribAdapter(model, lat, lon) {
     try { data=JSON.parse(lines[i]); break; } catch {}
   }
   if(!data) {
-    const detail=[String(stderr).trim(),String(stdout).trim()].filter(Boolean).join(' | ').slice(0,1200);
-    throw new Error(`GRIB adapter did not return a valid JSON result${detail?`: ${detail}`:'.'}`);
+    const detail=[String(stderr).trim(),String(stdout).trim()].filter(Boolean).join(' | ').slice(0,1600);
+    throw new Error(`GRIB adapter process failed before producing its JSON diagnostic${detail?`: ${detail}`:'.'}`);
   }
   if(!data.ok) throw new Error(data.error||'Source adapter failed.');
   if(!Array.isArray(data.daily)||!data.daily.length) throw new Error('Source returned no validated daily fields.');

@@ -15,9 +15,31 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+import warnings
+import importlib
 from pathlib import Path
 
-from eccodes import codes_grib_new_from_file, codes_get, codes_get_array, codes_release
+# ecCodes is loaded lazily inside the guarded adapter flow. Importing it at
+# module startup could terminate Python before main() emitted its JSON error.
+_ECCODES = None
+_ECCODES_WARNINGS = []
+
+def load_eccodes():
+    global _ECCODES
+    if _ECCODES is not None:
+        return _ECCODES
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            _ECCODES = importlib.import_module("eccodes")
+        except Exception as exc:
+            detail = "; ".join(str(item.message) for item in caught)
+            suffix = f"; import warnings: {detail}" if detail else ""
+            raise RuntimeError(f"ecCodes Python/native library initialization failed: {exc}{suffix}") from exc
+        _ECCODES_WARNINGS.extend(str(item.message) for item in caught)
+    for message in _ECCODES_WARNINGS:
+        print(f"ecCodes warning: {message}", file=sys.stderr, flush=True)
+    return _ECCODES
 
 UA = os.environ.get('WEATHER_USER_AGENT', 'CYXHUNTER WEATHER ALERT PH (weather data client)')
 UTC = dt.timezone.utc
@@ -53,6 +75,11 @@ def safe_get(gid, key, default=None):
 
 
 def decode(path, lat, lon):
+    eccodes = load_eccodes()
+    codes_grib_new_from_file = eccodes.codes_grib_new_from_file
+    codes_get = eccodes.codes_get
+    codes_get_array = eccodes.codes_get_array
+    codes_release = eccodes.codes_release
     decoded = []
     with open(path, 'rb') as stream:
         while True:
@@ -283,13 +310,17 @@ def noaa(lat, lon, tmp):
                 fields.extend(decoded)
                 downloaded += 1
         # Require a meaningful multi-step run, not a single isolated lead.
+        missing_hours = [fh for fh, decoded, size, error in results if error]
         if downloaded >= 4 and fields:
             daily = aggregate(fields)
             if daily:
                 return {
                     'run': f'{day} {cycle:02d}Z', 'daily': daily,
                     'fieldCount': len(fields), 'downloadedForecastFiles': downloaded,
-                    'requestedForecastFiles': len(jobs), 'samplingIntervalHours': 6,
+                    'requestedForecastFiles': len(jobs),
+                    'missingForecastHours': missing_hours,
+                    'coverageComplete': downloaded == len(jobs),
+                    'samplingIntervalHours': 6,
                 }
         attempts.append(f'{day} {cycle:02d}Z: only {downloaded}/{len(jobs)} forecast files downloaded.')
 
@@ -318,6 +349,8 @@ def main():
             'samplingIntervalHours': result['samplingIntervalHours'],
             'downloadedForecastFiles': result.get('downloadedForecastFiles'),
             'requestedForecastFiles': result.get('requestedForecastFiles'),
+            'missingForecastHours': result.get('missingForecastHours'),
+            'coverageComplete': result.get('coverageComplete'),
             'downloadBytes': result.get('downloadBytes'),
             'daily': result['daily'],
         }, allow_nan=False))
