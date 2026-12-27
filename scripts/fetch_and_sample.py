@@ -1,122 +1,319 @@
 #!/usr/bin/python3
-"""Fetch a small official-source GRIB2 subset and sample it with ecCodes.
-Only ECMWF Open Data and NOAA NOMADS are enabled in this release.
+"""Download official ECMWF/NOAA GRIB2 forecasts and derive defensible daily samples.
+
+Temperature extrema are extrema of the downloaded 6-hourly samples, not a claim
+of hourly-resolution extrema. Accumulated precipitation is de-accumulated by
+forecast step where GRIB metadata identifies cumulative-from-cycle-start fields.
 """
-import json, math, os, sys, tempfile, datetime, urllib.request, urllib.parse, subprocess
+import concurrent.futures
+import contextlib
+import datetime as dt
+import json
+import math
+import os
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
+
 from eccodes import codes_grib_new_from_file, codes_get, codes_get_array, codes_release
 
-UA=os.environ.get('WEATHER_USER_AGENT','CYXHUNTER WEATHER ALERT PH (weather data client)')
+UA = os.environ.get('WEATHER_USER_AGENT', 'CYXHUNTER WEATHER ALERT PH (weather data client)')
+UTC = dt.timezone.utc
+MANILA = dt.timezone(dt.timedelta(hours=8))
+FORECAST_HOURS = tuple(range(6, 121, 6))
 
-def http(url, target):
-    req=urllib.request.Request(url,headers={'User-Agent':UA,'Accept':'application/octet-stream'})
-    with urllib.request.urlopen(req,timeout=60) as r:
-        data=r.read()
-    if len(data)<100 or not (data.startswith(b'GRIB') or b'GRIB' in data[:16]):
-        raise RuntimeError('Official source did not return a GRIB2 file (possibly not yet published).')
+
+def http_grib(url, target, timeout=35):
+    req = urllib.request.Request(url, headers={
+        'User-Agent': UA,
+        'Accept': 'application/octet-stream',
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        data = response.read()
+    if len(data) < 100 or b'GRIB' not in data[:32]:
+        raise RuntimeError('Source did not return a valid GRIB message; the forecast file may not be published.')
     Path(target).write_bytes(data)
+    return len(data)
 
-def nearest(latitudes,longitudes,lat,lon):
-    def d(i):
-        dl=((float(longitudes[i])-lon+180)%360)-180
-        return (float(latitudes[i])-lat)**2+(math.cos(math.radians(lat))*dl)**2
-    return min(range(len(latitudes)),key=d)
 
-def decode(path,lat,lon):
-    out=[]
-    with open(path,'rb') as f:
+def nearest(latitudes, longitudes, lat, lon):
+    def distance(i):
+        dlon = ((float(longitudes[i]) - lon + 180) % 360) - 180
+        return (float(latitudes[i]) - lat) ** 2 + (math.cos(math.radians(lat)) * dlon) ** 2
+    return min(range(len(latitudes)), key=distance)
+
+
+def safe_get(gid, key, default=None):
+    try:
+        return codes_get(gid, key)
+    except Exception:
+        return default
+
+
+def decode(path, lat, lon):
+    decoded = []
+    with open(path, 'rb') as stream:
         while True:
-            gid=codes_grib_new_from_file(f)
-            if gid is None: break
+            gid = codes_grib_new_from_file(stream)
+            if gid is None:
+                break
             try:
-                lats=codes_get_array(gid,'latitudes'); lons=codes_get_array(gid,'longitudes'); vals=codes_get_array(gid,'values')
-                if not len(vals): continue
-                i=nearest(lats,lons,lat,lon); v=float(vals[i])
-                if not math.isfinite(v) or abs(v)>1e30: v=None
-                def get(k):
-                    try:return codes_get(gid,k)
-                    except:return None
-                out.append({'shortName':get('shortName'),'units':get('units'),'value':v,'validityDate':get('validityDate'),'validityTime':get('validityTime'),'stepRange':get('stepRange')})
-            finally: codes_release(gid)
-    return out
+                lats = codes_get_array(gid, 'latitudes')
+                lons = codes_get_array(gid, 'longitudes')
+                values = codes_get_array(gid, 'values')
+                if not len(values):
+                    continue
+                index = nearest(lats, lons, lat, lon)
+                value = float(values[index])
+                if not math.isfinite(value) or abs(value) > 1e30:
+                    value = None
+                decoded.append({
+                    'shortName': safe_get(gid, 'shortName'),
+                    'paramId': safe_get(gid, 'paramId'),
+                    'units': safe_get(gid, 'units'),
+                    'value': value,
+                    'validityDate': safe_get(gid, 'validityDate'),
+                    'validityTime': safe_get(gid, 'validityTime', 0),
+                    'startStep': safe_get(gid, 'startStep'),
+                    'endStep': safe_get(gid, 'endStep'),
+                    'stepType': safe_get(gid, 'stepType'),
+                    'stepRange': safe_get(gid, 'stepRange'),
+                    'typeOfLevel': safe_get(gid, 'typeOfLevel'),
+                    'level': safe_get(gid, 'level'),
+                })
+            finally:
+                codes_release(gid)
+    return decoded
 
-def date_from_grib(f):
-    try:return datetime.datetime.strptime(str(f['validityDate'])+f'{int(f["validityTime"]):04d}','%Y%m%d%H%M').date().isoformat()
-    except:return None
+
+def valid_datetime(field):
+    try:
+        stamp = dt.datetime.strptime(
+            str(field['validityDate']) + f"{int(field.get('validityTime') or 0):04d}",
+            '%Y%m%d%H%M'
+        ).replace(tzinfo=UTC)
+        return stamp
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def local_date(field):
+    stamp = valid_datetime(field)
+    return stamp.astimezone(MANILA).date().isoformat() if stamp else None
+
+
+def normalize_temperature(field):
+    value = field['value']
+    unit = (field.get('units') or '').lower()
+    return value - 273.15 if unit in ('k', 'kelvin') else value
+
+
+def normalize_precipitation(field):
+    value = field['value']
+    unit = (field.get('units') or '').lower().replace(' ', '')
+    if unit in ('m', 'metre', 'metres', 'meter', 'meters'):
+        return value * 1000.0
+    # kg m-2 is numerically equivalent to mm liquid-water depth.
+    if unit in ('kgm**-2', 'kgm-2', 'kg/m^2', 'mm') or 'kg' in unit:
+        return value
+    return value
+
+
+def is_level(field, expected):
+    level = field.get('level')
+    return level is None or int(level) == expected
+
 
 def aggregate(fields):
-    buckets={}
-    for f in fields:
-        d=date_from_grib(f)
-        if not d or f['value'] is None: continue
-        b=buckets.setdefault(d,{'t':[],'tp':[],'wind':[]})
-        sn=f['shortName']; v=f['value']; unit=f['units'] or ''
-        if sn in ('2t','t2m'):
-            b['t'].append(v-273.15 if unit.lower() in ('k','kelvin') else v)
-        elif sn in ('tp','apcp'):
-            # ECMWF tp is metres accumulated over the forecast step; NOAA APCP is kg m-2 ~= mm.
-            b['tp'].append(v*1000 if unit.lower() in ('m','metres','meter') else v)
-        elif sn in ('10u','10v','u10','v10'):
-            b['wind'].append(v)
-    daily=[]
-    for d,b in sorted(buckets.items()):
-        row={'date':d,'temperature_2m_max':max(b['t']) if b['t'] else None,'temperature_2m_min':min(b['t']) if b['t'] else None,'precipitation_sum':sum(b['tp']) if b['tp'] else None,'wind_speed_10m_max':None}
-        if len(b['wind'])>=2:
-            # wind components are paired in field order in each forecast file; use maximum component magnitude.
-            row['wind_speed_10m_max']=max(abs(x) for x in b['wind'])*3.6
-        if any(row[k] is not None for k in ('temperature_2m_max','temperature_2m_min','precipitation_sum','wind_speed_10m_max')): daily.append(row)
+    buckets = {}
+    valid_fields = [f for f in fields if f.get('value') is not None and local_date(f)]
+    valid_fields.sort(key=lambda f: (int(f.get('endStep') or 0), valid_datetime(f) or dt.datetime.min.replace(tzinfo=UTC)))
+
+    # De-accumulate precipitation when the GRIB message represents a cumulative
+    # total from step zero. Interval accumulations (startStep > 0) are summed as-is.
+    previous_cumulative = None
+    for field in valid_fields:
+        date = local_date(field)
+        bucket = buckets.setdefault(date, {'temps': [], 'precip': [], 'u': {}, 'v': {}, 'fieldCount': 0})
+        bucket['fieldCount'] += 1
+        name = str(field.get('shortName') or '').lower()
+        value = field['value']
+        level = field.get('level')
+        if name in ('2t', 't2m') and is_level(field, 2):
+            bucket['temps'].append(normalize_temperature(field))
+        elif name in ('tp', 'apcp', 'prate'):
+            precip = normalize_precipitation(field)
+            start = field.get('startStep')
+            end = field.get('endStep')
+            step_type = str(field.get('stepType') or '').lower()
+            if step_type == 'accum' and start is not None and end is not None and int(start) == 0:
+                if previous_cumulative is None:
+                    increment = precip
+                else:
+                    increment = precip - previous_cumulative
+                previous_cumulative = precip
+                # Negative increments indicate a reset/new cycle; use the current
+                # accumulation rather than emitting a physically impossible value.
+                if increment < -1e-6:
+                    increment = precip
+            else:
+                increment = precip
+                previous_cumulative = None
+            if increment >= 0:
+                bucket['precip'].append(increment)
+        elif name in ('10u', 'u10', 'ugrd') and (level is None or int(level) == 10):
+            stamp = valid_datetime(field)
+            key = stamp.isoformat() if stamp else str(field.get('validityDate')) + str(field.get('validityTime'))
+            bucket['u'][key] = value
+        elif name in ('10v', 'v10', 'vgrd') and (level is None or int(level) == 10):
+            stamp = valid_datetime(field)
+            key = stamp.isoformat() if stamp else str(field.get('validityDate')) + str(field.get('validityTime'))
+            bucket['v'][key] = value
+
+    daily = []
+    for date, bucket in sorted(buckets.items()):
+        paired_wind = [math.hypot(u, bucket['v'][key]) * 3.6
+                       for key, u in bucket['u'].items() if key in bucket['v']]
+        row = {
+            'date': date,
+            'temperature_2m_max': round(max(bucket['temps']), 2) if bucket['temps'] else None,
+            'temperature_2m_min': round(min(bucket['temps']), 2) if bucket['temps'] else None,
+            'precipitation_sum': round(sum(bucket['precip']), 2) if bucket['precip'] else None,
+            'wind_speed_10m_max': round(max(paired_wind), 2) if paired_wind else None,
+            'temperature_sample_count': len(bucket['temps']),
+            'precipitation_interval_count': len(bucket['precip']),
+            'wind_sample_count': len(paired_wind),
+            'sampling_interval_hours': 6,
+        }
+        if any(row[key] is not None for key in ('temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'wind_speed_10m_max')):
+            daily.append(row)
     return daily
 
-def ecmwf(lat,lon,tmp):
-    try: from ecmwf.opendata import Client
-    except Exception as e: raise RuntimeError('ECMWF client unavailable in container: '+str(e))
-    client=Client(source='ecmwf')
-    fields=[]; run=None
-    # Request a compact set of surface fields at 24-hour steps. Public open-data availability is rolling.
-    for step in (24,48,72,96,120):
-        target=str(Path(tmp)/f'ecmwf-{step}.grib2')
-        try:
-            client.retrieve(type='fc',stream='oper',resol='0p25',param=['2t','tp','10u','10v'],step=step,target=target)
-            fields.extend(decode(target,lat,lon))
-        except Exception as e:
-            if not fields: raise RuntimeError('ECMWF Open Data retrieval failed: '+str(e))
-            break
-    return {'run':'Latest available ECMWF Open Data operational cycle','daily':aggregate(fields),'fieldCount':len(fields)}
 
-def noaa(lat,lon,tmp):
-    now=datetime.datetime.now(datetime.timezone.utc)
-    # NOMADS production cycles are four times daily. Try newest cycle first, then prior cycles.
-    errors=[]; fields=[]; chosen=None
-    for day_offset in (0,1):
-      day=(now-datetime.timedelta(days=day_offset)).strftime('%Y%m%d')
-      for cycle in (18,12,6,0):
-        if day_offset==0 and cycle>now.hour-2: continue
-        base=f'https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl'
-        for fh in (24,48,72,96,120):
-          filename=f'gfs.t{cycle:02d}z.pgrb2.0p25.f{fh:03d}'
-          q={'file':filename,'lev_2_m_above_ground':'on','lev_surface':'on','var_TMP':'on','var_APCP':'on','var_UGRD':'on','var_VGRD':'on','subregion':'','leftlon':str(max(0,lon-0.5)),'rightlon':str(min(360,lon+0.5)),'toplat':str(min(90,lat+0.5)),'bottomlat':str(max(-90,lat-0.5)),'dir':f'/gfs.{day}/{cycle:02d}/atmos'}
-          url=base+'?'+urllib.parse.urlencode(q)
-          target=str(Path(tmp)/f'noaa-{fh}.grib2')
-          try:
-            http(url,target); fields.extend(decode(target,lat,lon)); chosen=f'{day} {cycle:02d}Z';
-          except Exception as e:
-            errors.append(str(e));
-          if chosen and len(fields): break
-        if chosen: break
-      if chosen: break
-    if not fields: raise RuntimeError('NOAA NOMADS GFS download failed: '+(errors[-1] if errors else 'No recent cycle available.'))
-    return {'run':chosen,'daily':aggregate(fields),'fieldCount':len(fields)}
+def ecmwf(lat, lon, tmp):
+    try:
+        from ecmwf.opendata import Client
+    except Exception as exc:
+        raise RuntimeError('ECMWF Open Data client is unavailable: ' + str(exc))
+    client = Client(source='ecmwf')
+    target = str(Path(tmp) / 'ecmwf-oper.grib2')
+    # A single multi-step request reduces request overhead and supplies multiple
+    # samples per day for daily extrema and wind calculations.
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            client.retrieve(
+                type='fc', stream='oper', resol='0p25',
+                param=['2t', 'tp', '10u', '10v'],
+                step=list(FORECAST_HOURS), target=target
+            )
+    except Exception as exc:
+        raise RuntimeError('ECMWF Open Data retrieval failed: ' + str(exc))
+    fields = decode(target, lat, lon)
+    if not fields:
+        raise RuntimeError('ECMWF GRIB2 file contained no decodable messages.')
+    return {
+        'run': 'Latest available ECMWF Open Data operational cycle',
+        'daily': aggregate(fields), 'fieldCount': len(fields),
+        'samplingIntervalHours': 6,
+    }
+
+
+def noaa_url(day, cycle, forecast_hour, lat, lon):
+    filename = f'gfs.t{cycle:02d}z.pgrb2.0p25.f{forecast_hour:03d}'
+    query = {
+        'file': filename,
+        'lev_2_m_above_ground': 'on',
+        'lev_10_m_above_ground': 'on',
+        'lev_surface': 'on',
+        'var_TMP': 'on', 'var_APCP': 'on',
+        'var_UGRD': 'on', 'var_VGRD': 'on',
+        'subregion': '',
+        'leftlon': str(max(0, lon - 0.5)),
+        'rightlon': str(min(360, lon + 0.5)),
+        'toplat': str(min(90, lat + 0.5)),
+        'bottomlat': str(max(-90, lat - 0.5)),
+        'dir': f'/gfs.{day}/{cycle:02d}/atmos',
+    }
+    return 'https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?' + urllib.parse.urlencode(query)
+
+
+def noaa(lat, lon, tmp):
+    now = dt.datetime.now(UTC)
+    attempts = []
+    candidates = []
+    for offset in (0, 1):
+        day = (now - dt.timedelta(days=offset)).strftime('%Y%m%d')
+        for cycle in (18, 12, 6, 0):
+            if offset == 0 and cycle > now.hour - 2:
+                continue
+            candidates.append((day, cycle))
+
+    for day, cycle in candidates:
+        jobs = [(fh, str(Path(tmp) / f'noaa-{day}-{cycle:02d}-f{fh:03d}.grib2')) for fh in FORECAST_HOURS]
+        def fetch_one(job):
+            fh, target = job
+            url = noaa_url(day, cycle, fh, lat, lon)
+            try:
+                size = http_grib(url, target)
+                return fh, decode(target, lat, lon), size, None
+            except Exception as exc:
+                return fh, [], 0, str(exc)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(fetch_one, jobs))
+        fields = []
+        downloaded = 0
+        for fh, decoded, size, error in results:
+            if error:
+                attempts.append(f'f{fh:03d}: {error}')
+            else:
+                fields.extend(decoded)
+                downloaded += 1
+        # Require a meaningful multi-step run, not a single isolated lead.
+        if downloaded >= 4 and fields:
+            daily = aggregate(fields)
+            if daily:
+                return {
+                    'run': f'{day} {cycle:02d}Z', 'daily': daily,
+                    'fieldCount': len(fields), 'downloadedForecastFiles': downloaded,
+                    'requestedForecastFiles': len(jobs), 'samplingIntervalHours': 6,
+                }
+        attempts.append(f'{day} {cycle:02d}Z: only {downloaded}/{len(jobs)} forecast files downloaded.')
+
+    detail = attempts[-1] if attempts else 'No recent forecast cycle available.'
+    raise RuntimeError('NOAA NOMADS GFS acquisition failed: ' + detail)
+
 
 def main():
-    if len(sys.argv)!=4: raise SystemExit('usage: fetch_and_sample.py MODEL LAT LON')
-    model,lat,lon=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
+    if len(sys.argv) != 4:
+        raise RuntimeError('usage: fetch_and_sample.py MODEL LAT LON')
+    model, lat, lon = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise RuntimeError('Latitude or longitude is outside valid bounds.')
     with tempfile.TemporaryDirectory(prefix='cyx-grib-') as tmp:
-        if model=='ecmwf_ifs': result=ecmwf(lat,lon,tmp)
-        elif model=='noaa_gfs': result=noaa(lat,lon,tmp)
-        else: raise RuntimeError('This model adapter is not enabled.')
-        if not result['daily']: raise RuntimeError('GRIB2 files downloaded but no supported daily fields could be decoded at this coordinate.')
-        print(json.dumps({'ok':True,'model':model,'decoder':'ecCodes','run':result['run'],'fieldCount':result['fieldCount'],'daily':result['daily']}))
+        if model == 'ecmwf_ifs':
+            result = ecmwf(lat, lon, tmp)
+        elif model == 'noaa_gfs':
+            result = noaa(lat, lon, tmp)
+        else:
+            raise RuntimeError('This model adapter is not enabled.')
+        if not result['daily']:
+            raise RuntimeError('GRIB2 files decoded, but no supported daily forecast fields were found at this coordinate.')
+        print(json.dumps({
+            'ok': True, 'model': model, 'decoder': 'ecCodes',
+            'run': result['run'], 'fieldCount': result['fieldCount'],
+            'samplingIntervalHours': result['samplingIntervalHours'],
+            'downloadedForecastFiles': result.get('downloadedForecastFiles'),
+            'requestedForecastFiles': result.get('requestedForecastFiles'),
+            'daily': result['daily'],
+        }, allow_nan=False))
 
-if __name__=='__main__':
-    try: main()
-    except Exception as e: print(json.dumps({'ok':False,'error':str(e)})); sys.exit(1)
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}, allow_nan=False))
+        # Structured JSON is deliberately returned with exit status zero so the
+        # Node wrapper can parse the actual adapter error rather than stderr noise.

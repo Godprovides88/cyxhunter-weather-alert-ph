@@ -205,3 +205,19 @@ Official technical references:
 ## v1.2.3 ecCodes native library path fix
 
 This release explicitly installs the Debian `libeccodes0` runtime and sets `ECMWFLIBS_ECCODES` to `/usr/lib/x86_64-linux-gnu/libeccodes.so.0`, so the Python bindings can locate the native shared library. The Docker build also checks that this file exists before starting the app. Live ECMWF and NOAA acquisition must still be validated after deployment.
+
+
+## v1.2.4 — Forecast aggregation and adapter-output accuracy
+
+- NOAA GFS now requests a sequence of six-hour forecast leads rather than stopping after the first successful file. The response reports downloaded/requested file counts.
+- ECMWF Open Data now requests a multi-step GRIB2 set in one retrieval operation, with client progress output redirected away from the machine-readable JSON channel.
+- Adapter results use structured JSON errors. The Node wrapper parses the final JSON line and preserves useful diagnostics if an adapter does not return valid JSON.
+- Daily temperature extrema are calculated from six-hourly samples and explicitly identified as sampled extrema, not hourly-resolution extrema.
+- Accumulated precipitation is de-accumulated across forecast steps when GRIB metadata indicates cumulative-from-cycle-start values.
+- 10 m wind speed is calculated from paired U/V components using vector magnitude, not the largest absolute component.
+- Mean and median are only emitted when at least two independent models provide the same variable for the same valid date. Single-model output remains visible as a model value, not consensus.
+- `/api/health` and startup logs read the version from `package.json`.
+
+### v1.2.4 validation notes
+
+JavaScript syntax and Python compilation checks pass. Offline tests in `python3 scripts/test_grib_aggregation.py` cover temperature conversion/extrema, precipitation de-accumulation across Manila dates, and paired wind-vector calculation. A Docker image build and live ECMWF/NOAA upstream downloads have not been run in this environment; verify both after deployment.

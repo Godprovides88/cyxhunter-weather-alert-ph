@@ -16,7 +16,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-RUN python3 -m pip install --no-cache-dir --break-system-packages ecmwf-opendata && chmod +x /app/scripts/grib_point.py /app/scripts/fetch_and_sample.py
+RUN python3 -m pip install --no-cache-dir --break-system-packages ecmwf-opendata && chmod +x /app/scripts/grib_point.py /app/scripts/fetch_and_sample.py /app/scripts/test_grib_aggregation.py
 
 EXPOSE 3000
 CMD ["npm", "start"]
