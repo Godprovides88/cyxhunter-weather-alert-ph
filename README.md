@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.0.4
+# CYXHUNTER WEATHER ALERT PH — v1.1.0
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -101,3 +101,43 @@ Heat-index estimate is not an official PAGASA advisory. Follow PAGASA bulletins 
 4. Commit and deploy the latest commit on Render.
 5. Verify `/api/health` reports version `1.0.4`.
 6. Test `/api/weather?lat=14.5995&lon=120.9842` and confirm null precipitation probability displays as unavailable in the dashboard.
+
+
+## v1.1.0 — independent multi-model comparison
+
+This release preserves the v1.0.4 dashboard, current-conditions endpoint, rainfall/temperature charts, seasonal guidance, NOAA ONI panel, location search, map, and the Open-Meteo → MET Norway fallback path.
+
+### New model comparison
+
+The new `/api/consensus?lat=14.5995&lon=120.9842` endpoint requests four explicitly pinned forecast models separately through the Open-Meteo Forecast API:
+
+- ECMWF IFS (ecmwf_ifs025)
+- NOAA/NCEP GFS (ncep_gfs_global)
+- DWD ICON (icon_global)
+- JMA GSM (jma_gsm)
+
+It returns each model's daily forecast and a date-aligned comparison for daily maximum temperature, minimum temperature, precipitation sum, and maximum wind speed. For every date and variable it calculates arithmetic mean, median, minimum, maximum, spread, and the number of non-null values. Missing values are excluded, never converted to zero. The consensus label requires at least two available model forecasts. One available model is labelled single-model only.
+
+### Independence and source caveats
+
+The models are individually selected by model identifier, but all four are delivered through the Open-Meteo API. The model identity is not the same thing as four separate API vendors. MET Norway is not counted as a fifth vote: its documented global forecast source is ECMWF HRES, so counting it alongside ECMWF would risk double-counting the same underlying model family. MET Norway remains the existing fallback for the primary dashboard.
+
+This first implementation uses equal weighting; it does not claim that all models are equally accurate for every Philippine region. It reports spread as disagreement, not as probability or confidence. The model table is daily and date-aligned; it does not combine satellite rainfall, station observations, or seasonal outlooks into future forecast values.
+
+### Licensing and operations
+
+Open-Meteo's hosted free API terms and each upstream model's terms must be checked for the intended deployment and use. "Free to access" does not automatically mean unrestricted commercial redistribution. The website displays model identities and delivery provenance; verify current terms and attribution requirements before commercial use. The current free hosted API may be subject to usage limits and rate limiting. No paid AI API, Windy API, Windy scraping, or Windy-derived data is used.
+
+### New endpoint
+
+- `GET /api/consensus?lat=<latitude>&lon=<longitude>` — independent model comparison and date-aligned statistics.
+- Existing `/api/health`, `/api/weather`, `/api/geocode`, `/api/seasonal`, and `/api/enso` endpoints remain.
+
+### Verification checklist
+
+1. Confirm `/api/health` reports version `1.1.0`.
+2. Open `/api/consensus?lat=14.5995&lon=120.9842`.
+3. Confirm the `models` array reports individual `available` / `unavailable` status.
+4. Confirm `daily[].<variable>.count` reflects only valid numeric model values.
+5. Confirm the UI labels one available model as single-model only and does not call it a consensus.
+6. Compare the main dashboard and existing location, map, ENSO, and seasonal features against v1.0.4.

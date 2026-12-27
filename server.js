@@ -138,8 +138,8 @@ function validCoords(lat,lon) {
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
 }
 app.get('/api/health',(_req,res)=>res.json({
-  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.0.4',
-  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway']
+  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.1.0',
+  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON','JMA GSM']
 }));
 
 app.get('/api/geocode',async(req,res)=>{
@@ -239,5 +239,91 @@ app.get('/api/enso',async(_req,res)=>{
   try {res.json(await getEnso());}
   catch(e){res.status(502).json({error:'NOAA ENSO index could not be retrieved.',detail:e.message});}
 });
+
+// Independent deterministic model comparison. Open-Meteo is used as a delivery
+// gateway, but each request pins one named model. MET Norway is intentionally
+// excluded from the consensus because its global forecast is ECMWF-derived.
+const CONSENSUS_MODELS = [
+  {id:'ecmwf_ifs025',name:'ECMWF IFS',family:'ECMWF'},
+  {id:'ncep_gfs_global',name:'NOAA GFS',family:'NOAA/NCEP'},
+  {id:'icon_global',name:'DWD ICON',family:'DWD'},
+  {id:'jma_gsm',name:'JMA GSM',family:'JMA'}
+];
+const consensusCache = new Map();
+function numericOrNull(v) {
+  return v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+}
+function stats(values) {
+  const v=values.map(numericOrNull).filter(x=>x!==null).sort((a,b)=>a-b);
+  if(!v.length)return {mean:null,median:null,min:null,max:null,spread:null,count:0};
+  const mid=Math.floor(v.length/2);
+  const median=v.length%2?v[mid]:(v[mid-1]+v[mid])/2;
+  const mean=v.reduce((a,b)=>a+b,0)/v.length;
+  return {mean:Number(mean.toFixed(2)),median:Number(median.toFixed(2)),min:Number(v[0].toFixed(2)),max:Number(v.at(-1).toFixed(2)),spread:Number((v.at(-1)-v[0]).toFixed(2)),count:v.length};
+}
+async function fetchPinnedModel(model,lat,lon) {
+  const params=new URLSearchParams({
+    latitude:String(lat),longitude:String(lon),timezone:'Asia/Manila',
+    forecast_days:'10',models:model.id,
+    daily:'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max'
+  });
+  const url=`https://api.open-meteo.com/v1/forecast?${params}`;
+  const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':'application/json'},signal:AbortSignal.timeout(18000)});
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  const data=await response.json();
+  if(!Array.isArray(data.daily?.time)||!data.daily.time.length)throw new Error('No daily forecast returned');
+  return {
+    id:model.id,name:model.name,family:model.family,status:'available',
+    fetchedAt:new Date().toISOString(),timezone:data.timezone||'Asia/Manila',
+    daily:data.daily
+  };
+}
+app.get('/api/consensus',async(req,res)=>{
+  const lat=Number(req.query.lat),lon=Number(req.query.lon);
+  if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
+  const key=`consensus:${lat.toFixed(2)}:${lon.toFixed(2)}`;
+  const hit=consensusCache.get(key);
+  if(hit&&Date.now()-hit.time<20*60*1000)return res.json({...hit.data,_meta:{cached:true,fetchedAt:new Date(hit.time).toISOString()}});
+  const settled=await Promise.allSettled(CONSENSUS_MODELS.map(m=>fetchPinnedModel(m,lat,lon)));
+  const models=settled.map((r,i)=>r.status==='fulfilled'?r.value:{
+    id:CONSENSUS_MODELS[i].id,name:CONSENSUS_MODELS[i].name,family:CONSENSUS_MODELS[i].family,
+    status:'unavailable',error:r.reason?.message||'Source unavailable',daily:null
+  });
+  const available=models.filter(m=>m.status==='available');
+  const dateSets=available.map(m=>new Set(m.daily.time));
+  const dates=available.length?available[0].daily.time.filter(d=>dateSets.every(s=>s.has(d))):[];
+  const fields=['temperature_2m_max','temperature_2m_min','precipitation_sum','wind_speed_10m_max'];
+  const daily=dates.map(date=>{
+    const row={date};
+    for(const field of fields){
+      const values=available.map(m=>{
+        const i=m.daily.time.indexOf(date);
+        return i<0?null:numericOrNull(m.daily[field]?.[i]);
+      });
+      const clean=values.filter(v=>v!==null);
+      row[field]={...stats(clean),byModel:available.map((m,i)=>({model:m.id,name:m.name,value:values[i]}))};
+    }
+    return row;
+  });
+  const payload={
+    location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},
+    generatedAt:new Date().toISOString(),
+    gateway:'Open-Meteo Forecast API; individual named model selections',
+    methodology:'Equal-weight arithmetic mean and median of available independent model values for the same local date and variable. Nulls are excluded. No value is inferred from missing data.',
+    models,daily,
+    summary:{
+      requestedModels:CONSENSUS_MODELS.length,availableModels:available.length,
+      consensusLabel:available.length>=2?'Multi-model consensus':available.length===1?'Single-model only':'No model consensus',
+      minimumModelsForConsensus:2,
+      excludedFromConsensus:['MET Norway global Locationforecast: documented as ECMWF HRES-derived, so it is not an independent model vote.']
+    },
+    attribution:'Model names identify the underlying forecast systems. Data delivery via Open-Meteo; review Open-Meteo terms and each model provider terms before commercial redistribution.'
+  };
+  if(!available.length&&hit&&Date.now()-hit.time<24*60*60*1000)
+    return res.json({...hit.data,_meta:{cached:true,stale:true,reason:'All model requests failed; serving last successful comparison.'}});
+  if(available.length)consensusCache.set(key,{time:Date.now(),data:payload});
+  res.json({...payload,_meta:{cached:false,fetchedAt:payload.generatedAt}});
+});
+
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.0.4 running on port ${PORT}`));
+app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.1.0 running on port ${PORT}`));

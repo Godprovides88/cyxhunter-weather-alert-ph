@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.0.4",
-  "description": "Free-data Philippine weather, rainfall and climate monitoring dashboard",
+  "version": "1.1.0",
+  "description": "Philippine weather and climate dashboard with independent forecast-model comparison",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
