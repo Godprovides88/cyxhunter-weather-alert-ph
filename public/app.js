@@ -6,9 +6,30 @@ const dateLabel = (s, options={month:'short',day:'numeric'}) => new Date(`${s}T1
 const weatherText = code => ({0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Depositing rime fog',51:'Light drizzle',53:'Moderate drizzle',55:'Dense drizzle',61:'Slight rain',63:'Moderate rain',65:'Heavy rain',71:'Slight snow',73:'Moderate snow',75:'Heavy snow',80:'Rain showers',81:'Moderate rain showers',82:'Violent rain showers',95:'Thunderstorm',96:'Thunderstorm with hail',99:'Thunderstorm with heavy hail'}[code] || 'Variable conditions');
 const weatherIcon = code => code===0?'☀':([1,2].includes(code)?'🌤':code===3?'☁':([45,48].includes(code)?'🌫':([51,53,55,61,63,65,80,81,82].includes(code)?'🌧':([95,96,99].includes(code)?'⛈':'🌦'))));
 function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),3200)}
-async function getJSON(url){const r=await fetch(url);const data=await r.json();if(!r.ok)throw new Error(data.error||'Data source unavailable');return data}
+async function getJSON(url){const r=await fetch(url);const data=await r.json();if(!r.ok)throw new Error([data.error,data.detail].filter(Boolean).join(' — ')||'Data source unavailable');return data}
 function setPlace(name,lat,lon){state.place=name;state.lat=lat;state.lon=lon;$('placeName').textContent=name;$('coordsLabel').textContent=`${Math.abs(lat).toFixed(4)}° ${lat>=0?'N':'S'} · ${Math.abs(lon).toFixed(4)}° ${lon>=0?'E':'W'}`;if(state.marker)state.marker.setLatLng([lat,lon]);if(state.map)state.map.setView([lat,lon],8);loadAll()}
-async function loadAll(){ $('refreshBtn').disabled=true;$('refreshBtn').innerHTML='↻ <span>Loading…</span>'; $('updatedAt').textContent='Updating…';try{const [weather,enso]=await Promise.all([getJSON(`/api/weather?lat=${state.lat}&lon=${state.lon}`),getJSON('/api/enso').catch(e=>({error:e.message}))]);state.weather=weather;renderWeather(weather);renderEnso(enso);loadSeasonal();$('updatedAt').textContent='Updated '+new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'});}catch(e){toast(e.message);$('updatedAt').textContent='Update failed';}finally{$('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';}}
+async function loadAll(){
+  $('refreshBtn').disabled=true;$('refreshBtn').innerHTML='↻ <span>Loading…</span>';$('updatedAt').textContent='Updating…';
+  const [weatherResult,ensoResult]=await Promise.allSettled([
+    getJSON(`/api/weather?lat=${state.lat}&lon=${state.lon}`),
+    getJSON('/api/enso')
+  ]);
+  if(weatherResult.status==='fulfilled'){
+    const weather=weatherResult.value;state.weather=weather;renderWeather(weather);
+    if(weather._meta?.stale){
+      $('updatedAt').textContent='Showing cached weather · '+new Date(weather._meta.fetchedAt).toLocaleString('en-PH');
+      toast('Weather provider is temporarily limiting requests. Showing the last saved forecast.');
+    }else{
+      $('updatedAt').textContent='Updated '+new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'});
+    }
+  }else{
+    toast(weatherResult.reason.message);$('updatedAt').textContent='Weather update unavailable';
+  }
+  if(ensoResult.status==='fulfilled')renderEnso(ensoResult.value);
+  else renderEnso({error:ensoResult.reason.message});
+  loadSeasonal();
+  $('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';
+}
 function renderWeather(d){const c=d.current||{},day=d.daily||{};const t=day.time||[],p=day.precipitation_sum||[],max=day.temperature_2m_max||[],min=day.temperature_2m_min||[],feel=day.apparent_temperature_max||[];const rain24=sum(p,1),rain72=sum(p,3),rain7=sum(p,7),rain15=sum(p,15);$('currentTemp').textContent=fmt(c.temperature_2m);$('feelsLike').textContent=fmt(c.apparent_temperature)+'°C';$('humidity').textContent=fmt(c.relative_humidity_2m)+'%';$('wind').textContent=fmt(c.wind_speed_10m)+' km/h';$('rainNow').textContent=fmt(c.precipitation,1)+' mm';$('weatherIcon').textContent=weatherIcon(c.weather_code);$('currentCondition').textContent=weatherText(c.weather_code);$('currentDate').textContent=new Date(c.time||Date.now()).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});$('todayMax').textContent=fmt(max[0])+'°';$('todayMin').textContent=fmt(min[0])+'°';$('todayFeels').textContent=fmt(feel[0])+'°C';$('rainChance').textContent=fmt((day.precipitation_probability_max||[])[0])+'%';$('et0').textContent=fmt((day.et0_fao_evapotranspiration||[])[0],1)+' mm';$('rain24').textContent=fmt(rain24,1)+' mm';$('rain72').textContent=fmt(rain72,1)+' mm';$('rain7').textContent=fmt(rain7,1);$('rain15').textContent=fmt(rain15,1)+' mm';$('rainProgress').style.width=Math.min(100,rain7/200*100)+'%';renderAccum(p);renderRainChart(t,p);renderTempChart(t,max,min);if(state.marker)state.marker.bindPopup(`<b>${state.place}</b><br>${fmt(c.temperature_2m)}°C · ${weatherText(c.weather_code)}<br>7-day rainfall: ${fmt(rain7,1)} mm`);}
 function renderAccum(p){const values=[['24 hours',sum(p,1)],['72 hours',sum(p,3)],['5 days',sum(p,5)],['7 days',sum(p,7)],['10 days',sum(p,10)],['15 days',sum(p,15)]];const max=Math.max(1,...values.map(x=>x[1]));$('accumRows').innerHTML=values.map(([label,val])=>`<div class="accum-item"><span>${label}</span><div class="bar-track"><i style="width:${Math.max(0,val/max*100)}%"></i></div><b>${fmt(val,1)} mm</b></div>`).join('')}
 function chartBase(){return {responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#9bb1c9',font:{size:10},usePointStyle:true,boxWidth:7}},tooltip:{backgroundColor:'#07182a',borderColor:'#315575',borderWidth:1,titleColor:'#fff',bodyColor:'#d8e8f7'}},scales:{x:{ticks:{color:'#829bb5',font:{size:9},maxRotation:0},grid:{display:false}},y:{ticks:{color:'#829bb5',font:{size:9}},grid:{color:'rgba(140,170,200,.10)'}}}}}

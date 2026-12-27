@@ -1,8 +1,8 @@
-# CYXHUNTER WEATHER ALERT PH — v1.0.0
+# CYXHUNTER WEATHER ALERT PH — v1.0.1
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
-## Included in v1.0.0
+## Included in v1.0.1
 
 - Current conditions and 16-day daily weather forecast
 - Daily rainfall forecast and calculated 24-hour, 72-hour, 5-, 7-, 10- and 15-day accumulation totals
@@ -14,6 +14,7 @@ A standalone Philippine weather and climate monitoring website built with Node.j
 - Clickable OpenStreetMap map to select a forecast point
 - Dark/light theme, responsive layout, source links and forecast limitations
 - Express proxy/cache for upstream API calls
+- v1.0.1: request deduplication, longer weather caching, stale-cache fallback during upstream errors/HTTP 429, provider cooldown handling, and cached NOAA ONI requests
 
 ## Run locally
 
