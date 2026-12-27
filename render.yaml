@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: cyxhunter-weather-alert-ph
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
