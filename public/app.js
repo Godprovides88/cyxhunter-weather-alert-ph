@@ -17,10 +17,10 @@ async function loadAll(){
   if(weatherResult.status==='fulfilled'){
     const weather=weatherResult.value;state.weather=weather;renderWeather(weather);
     if(weather._meta?.stale){
-      $('updatedAt').textContent='Showing cached weather · '+new Date(weather._meta.fetchedAt).toLocaleString('en-PH');
+      $('updatedAt').textContent='Showing cached weather · '+(weather._meta.provider||'Weather source')+' · '+new Date(weather._meta.fetchedAt).toLocaleString('en-PH');
       toast('Weather provider is temporarily limiting requests. Showing the last saved forecast.');
     }else{
-      $('updatedAt').textContent='Updated '+new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'});
+      $('updatedAt').textContent='Updated '+new Date().toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+' · '+(weather._meta?.provider||'Open-Meteo')+(weather._meta?.fallback?' (backup)':'');
     }
   }else{
     toast(weatherResult.reason.message);$('updatedAt').textContent='Weather update unavailable';

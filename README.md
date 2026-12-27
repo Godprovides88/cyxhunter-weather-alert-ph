@@ -1,8 +1,8 @@
-# CYXHUNTER WEATHER ALERT PH — v1.0.1
+# CYXHUNTER WEATHER ALERT PH — v1.0.2
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
-## Included in v1.0.1
+## Included in v1.0.2
 
 - Current conditions and 16-day daily weather forecast
 - Daily rainfall forecast and calculated 24-hour, 72-hour, 5-, 7-, 10- and 15-day accumulation totals
@@ -15,6 +15,7 @@ A standalone Philippine weather and climate monitoring website built with Node.j
 - Dark/light theme, responsive layout, source links and forecast limitations
 - Express proxy/cache for upstream API calls
 - v1.0.1: request deduplication, longer weather caching, stale-cache fallback during upstream errors/HTTP 429, provider cooldown handling, and cached NOAA ONI requests
+- v1.0.2: automatic MET Norway Locationforecast fallback when Open-Meteo is unavailable or rate-limited; normalized fallback response for the existing dashboard; separate 15-minute fallback cache; provider metadata and source-aware health endpoint
 
 ## Run locally
 
@@ -66,3 +67,11 @@ cyxhunter-weather-alert-ph/
 ├── .env.example
 └── README.md
 ```
+
+## Weather provider notes
+
+- Primary weather provider: Open-Meteo Forecast API.
+- Independent fallback: MET Norway Locationforecast 2.0 Compact API.
+- MET Norway requires a descriptive User-Agent identifying the application and a contact address. Set `WEATHER_USER_AGENT` in Render environment variables to a real contact, for example `CYXHUNTER WEATHER ALERT PH/1.0.2 (contact: your-email@example.com)`.
+- MET Norway fallback provides hourly and daily temperature, precipitation, humidity, wind, and weather-symbol-derived conditions for its available forecast period. Some fields not supplied by the fallback (such as precipitation probability, sunrise/sunset, and ET0) are returned as null. The current dashboard displays unavailable values as `--`.
+- Always show the provider in API response `_meta.provider`; fallback responses also include `_meta.fallback: true`.

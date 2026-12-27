@@ -8,7 +8,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 const cache = new Map();
 const inFlight = new Map();
 const cooldowns = new Map();
-const USER_AGENT = 'CyxhunterWeatherAlertPH/1.0 (public weather dashboard)';
+const USER_AGENT = process.env.WEATHER_USER_AGENT || 'CYXHUNTER WEATHER ALERT PH/1.0.2 (public weather dashboard; contact: admin@example.com)';
 const TTL = { weather: 15*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
 const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 7*24*60*60*1000 };
 
@@ -63,12 +63,83 @@ async function cachedFetch(key, url, kind='weather') {
   inFlight.set(key,task);
   return task;
 }
+// MET Norway Locationforecast is an independent fallback to Open-Meteo.
+// Its API requires a descriptive User-Agent; set WEATHER_USER_AGENT to include a real contact.
+function metSymbolToWmo(symbol='') {
+  const s=symbol.toLowerCase();
+  if(s.includes('thunder')) return 95;
+  if(s.includes('snow') || s.includes('sleet')) return 71;
+  if(s.includes('fog')) return 45;
+  if(s.includes('rain') || s.includes('shower')) return 61;
+  if(s.includes('drizzle')) return 51;
+  if(s.includes('clearsky') || s.includes('clear')) return 0;
+  if(s.includes('partlycloudy')) return 2;
+  if(s.includes('cloudy')) return 3;
+  return 2;
+}
+function metLocalDate(iso) {
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));
+}
+function normalizeMetNorway(payload) {
+  const series=payload?.properties?.timeseries||[];
+  if(!series.length) throw new Error('MET Norway returned no forecast time series.');
+  const hourly={time:[],temperature_2m:[],apparent_temperature:[],precipitation_probability:[],precipitation:[],rain:[],showers:[],relative_humidity_2m:[],weather_code:[],wind_speed_10m:[]};
+  const dayMap=new Map();
+  for(const item of series) {
+    const instant=item.data?.instant?.details||{};
+    const next=item.data?.next_1_hours||item.data?.next_6_hours||item.data?.next_12_hours||{};
+    const details=next.details||{};
+    const date=metLocalDate(item.time);
+    const temp=Number(instant.air_temperature);
+    const precip=Number(details.precipitation_amount)||0;
+    const symbol=next.summary?.symbol_code||item.data?.next_6_hours?.summary?.symbol_code||'';
+    const code=metSymbolToWmo(symbol);
+    hourly.time.push(item.time.slice(0,16));
+    hourly.temperature_2m.push(Number.isFinite(temp)?temp:null);
+    hourly.apparent_temperature.push(Number.isFinite(Number(instant.air_temperature))?Number(instant.air_temperature):null);
+    hourly.precipitation_probability.push(null);
+    hourly.precipitation.push(precip);hourly.rain.push(precip);hourly.showers.push(0);
+    hourly.relative_humidity_2m.push(Number.isFinite(Number(instant.relative_humidity))?Number(instant.relative_humidity):null);
+    hourly.weather_code.push(code);
+    hourly.wind_speed_10m.push(Number.isFinite(Number(instant.wind_speed))?Number(instant.wind_speed)*3.6:null);
+    if(!dayMap.has(date)) dayMap.set(date,{temps:[],rain:0,codes:[],wind:[],humidity:[]});
+    const d=dayMap.get(date);if(Number.isFinite(temp))d.temps.push(temp);d.rain+=precip;d.codes.push(code);
+    if(Number.isFinite(Number(instant.wind_speed)))d.wind.push(Number(instant.wind_speed)*3.6);
+    if(Number.isFinite(Number(instant.relative_humidity)))d.humidity.push(Number(instant.relative_humidity));
+  }
+  const days=[...dayMap.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
+  const daily={time:days.map(x=>x[0]),weather_code:[],temperature_2m_max:[],temperature_2m_min:[],apparent_temperature_max:[],apparent_temperature_min:[],sunrise:[],sunset:[],precipitation_sum:[],rain_sum:[],showers_sum:[],precipitation_probability_max:[],wind_speed_10m_max:[],et0_fao_evapotranspiration:[]};
+  for(const [,d] of days){daily.weather_code.push(d.codes[0]??2);daily.temperature_2m_max.push(d.temps.length?Math.max(...d.temps):null);daily.temperature_2m_min.push(d.temps.length?Math.min(...d.temps):null);daily.apparent_temperature_max.push(d.temps.length?Math.max(...d.temps):null);daily.apparent_temperature_min.push(d.temps.length?Math.min(...d.temps):null);daily.sunrise.push(null);daily.sunset.push(null);daily.precipitation_sum.push(Number(d.rain.toFixed(2)));daily.rain_sum.push(Number(d.rain.toFixed(2)));daily.showers_sum.push(0);daily.precipitation_probability_max.push(null);daily.wind_speed_10m_max.push(d.wind.length?Math.max(...d.wind):null);daily.et0_fao_evapotranspiration.push(null);}
+  const now=Date.now();let ci=0,best=Infinity;
+  hourly.time.forEach((t,i)=>{const delta=Math.abs(new Date(t).getTime()-now);if(delta<best){best=delta;ci=i;}});
+  const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:hourly.apparent_temperature[ci],is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:0,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:null};
+  return {latitude:payload.geometry?.coordinates?.[1],longitude:payload.geometry?.coordinates?.[0],timezone:'Asia/Manila',current,hourly,daily};
+}
+async function fetchMetNorway(lat,lon) {
+  const key=`met-weather:${lat.toFixed(2)}:${lon.toFixed(2)}`;
+  const hit=cache.get(key),now=Date.now();
+  if(hit&&now-hit.time<TTL.weather)return withMeta(hit.data,{stale:false,cached:true,provider:'MET Norway',fetchedAt:new Date(hit.time).toISOString()});
+  if(inFlight.has(key))return inFlight.get(key);
+  const task=(async()=>{
+    try {
+      const url=`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
+      const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':'application/json'},signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw new Error(`MET Norway returned ${response.status}`);
+      const normalized=normalizeMetNorway(await response.json());
+      cache.set(key,{time:Date.now(),data:normalized});
+      return withMeta(normalized,{stale:false,cached:false,provider:'MET Norway',fetchedAt:new Date().toISOString()});
+    } catch(error) {
+      if(hit&&Date.now()-hit.time<STALE.weather)return withMeta(hit.data,{stale:true,cached:true,provider:'MET Norway',reason:error.message,fetchedAt:new Date(hit.time).toISOString()});
+      throw error;
+    } finally {inFlight.delete(key);}
+  })();inFlight.set(key,task);return task;
+}
 function validCoords(lat,lon) {
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
 }
 app.get('/api/health',(_req,res)=>res.json({
-  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.0.1',
-  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size
+  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.0.2',
+  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway']
 }));
 
 app.get('/api/geocode',async(req,res)=>{
@@ -82,24 +153,37 @@ app.get('/api/geocode',async(req,res)=>{
 });
 
 app.get('/api/weather',async(req,res)=>{
+  const lat=Number(req.query.lat),lon=Number(req.query.lon);
+  if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
+  const key=`weather:${lat.toFixed(2)}:${lon.toFixed(2)}`;
   try {
-    const lat=Number(req.query.lat),lon=Number(req.query.lon);
-    if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
     const params=new URLSearchParams({
       latitude:String(lat),longitude:String(lon),timezone:'Asia/Manila',forecast_days:'16',
       current:'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,wind_speed_10m,wind_direction_10m',
       hourly:'temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,relative_humidity_2m,weather_code,wind_speed_10m',
       daily:'weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,precipitation_sum,rain_sum,showers_sum,precipitation_probability_max,wind_speed_10m_max,et0_fao_evapotranspiration'
     });
-    const data=await cachedFetch(`weather:${lat.toFixed(2)}:${lon.toFixed(2)}`,`https://api.open-meteo.com/v1/forecast?${params}`,'weather');
-    res.set('X-Weather-Data-Status',data._meta?.stale?'stale-cache':'fresh');
-    res.json(data);
+    const primaryUrl=`https://api.open-meteo.com/v1/forecast?${params}`;
+    try {
+      const data=await cachedFetch(key,primaryUrl,'weather');
+      data._meta={...(data._meta||{}),provider:'Open-Meteo'};
+      res.set('X-Weather-Provider','Open-Meteo');
+      return res.json(data);
+    } catch(primaryError) {
+      console.warn(`[weather] Open-Meteo failed for ${lat},${lon}: ${primaryError.message}; trying MET Norway fallback.`);
+      try {
+        const backup=await fetchMetNorway(lat,lon);
+        backup._meta={...(backup._meta||{}),fallback:true,primaryProvider:'Open-Meteo',primaryError:primaryError.message};
+        res.set('X-Weather-Provider','MET Norway');
+        return res.json(backup);
+      } catch(backupError) {
+        console.error(`[weather] Both providers failed. Open-Meteo: ${primaryError.message}; MET Norway: ${backupError.message}`);
+        return res.status(503).json({error:'Weather data is temporarily unavailable from both weather providers.',detail:`Open-Meteo: ${primaryError.message}; MET Norway: ${backupError.message}`,retryable:true,providers:['Open-Meteo','MET Norway']});
+      }
+    }
   } catch(e) {
-    const limited=/429|rate.limit|cooldown/i.test(e.message);
-    res.status(limited?503:502).json({
-      error:limited?'Weather provider is rate-limiting requests. Please try again shortly.':'Weather forecast is temporarily unavailable.',
-      detail:e.message,retryable:true
-    });
+    console.error('[weather] Unexpected route error:',e);
+    res.status(502).json({error:'Weather forecast is temporarily unavailable.',detail:e.message,retryable:true});
   }
 });
 
@@ -156,4 +240,4 @@ app.get('/api/enso',async(_req,res)=>{
   catch(e){res.status(502).json({error:'NOAA ENSO index could not be retrieved.',detail:e.message});}
 });
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.0.1 running on port ${PORT}`));
+app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.0.2 running on port ${PORT}`));
