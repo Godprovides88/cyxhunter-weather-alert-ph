@@ -68,8 +68,12 @@ def nearest(latitudes, longitudes, lat, lon):
 
 
 def safe_get(gid, key, default=None):
+    # Use the lazily loaded module, not a local variable from decode().
+    # The previous implementation referenced an undefined global `codes_get`,
+    # silently replacing every GRIB metadata field with its default.
     try:
-        return codes_get(gid, key)
+        eccodes = load_eccodes()
+        return eccodes.codes_get(gid, key)
     except Exception:
         return default
 
@@ -322,7 +326,12 @@ def noaa(lat, lon, tmp):
                     'coverageComplete': downloaded == len(jobs),
                     'samplingIntervalHours': 6,
                 }
-        attempts.append(f'{day} {cycle:02d}Z: only {downloaded}/{len(jobs)} forecast files downloaded.')
+            attempts.append(
+                f'{day} {cycle:02d}Z: downloaded {downloaded}/{len(jobs)} files, '
+                f'decoded {len(fields)} GRIB fields, but no supported daily fields were extracted.'
+            )
+            continue
+        attempts.append(f'{day} {cycle:02d}Z: downloaded {downloaded}/{len(jobs)} forecast files; at least 4 are required.')
 
     detail = attempts[-1] if attempts else 'No recent forecast cycle available.'
     raise RuntimeError('NOAA NOMADS GFS acquisition failed: ' + detail)
@@ -359,6 +368,8 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except Exception as exc:
-        print(json.dumps({'ok': False, 'error': str(exc)}, allow_nan=False), flush=True)
+    except BaseException as exc:
+        # Also serialize SystemExit-style failures. Native process signals (for
+        # example SIGSEGV) are reported by the Node parent with exit code/signal.
+        print(json.dumps({'ok': False, 'error': f'{type(exc).__name__}: {exc}'}, allow_nan=False), flush=True)
         # stdout is reserved for exactly one JSON response; diagnostics go to stderr.
