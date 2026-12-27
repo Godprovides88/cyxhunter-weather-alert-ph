@@ -1,8 +1,8 @@
-# CYXHUNTER WEATHER ALERT PH — v1.0.3
+# CYXHUNTER WEATHER ALERT PH — v1.0.4
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
-## Included in v1.0.3
+## Included in v1.0.4
 
 - Current conditions and 16-day daily weather forecast
 - Daily rainfall forecast and calculated 24-hour, 72-hour, 5-, 7-, 10- and 15-day accumulation totals
@@ -15,7 +15,7 @@ A standalone Philippine weather and climate monitoring website built with Node.j
 - Dark/light theme, responsive layout, source links and forecast limitations
 - Express proxy/cache for upstream API calls
 - v1.0.1: request deduplication, longer weather caching, stale-cache fallback during upstream errors/HTTP 429, provider cooldown handling, and cached NOAA ONI requests
-- v1.0.3: automatic MET Norway Locationforecast fallback when Open-Meteo is unavailable or rate-limited; normalized fallback response for the existing dashboard; separate 15-minute fallback cache; provider metadata and source-aware health endpoint
+- v1.0.4: automatic MET Norway Locationforecast fallback when Open-Meteo is unavailable or rate-limited; normalized fallback response for the existing dashboard; separate 15-minute fallback cache; provider metadata and source-aware health endpoint
 
 ## Run locally
 
@@ -77,10 +77,27 @@ cyxhunter-weather-alert-ph/
 - Always show the provider in API response `_meta.provider`; fallback responses also include `_meta.fallback: true`.
 
 
-## v1.0.3 enhancements
+## v1.0.4 enhancements
 - Adds an informational heat-index estimate from current air temperature and relative humidity when both are available.
 - Displays active weather provider, backup status, cache status, and actual forecast-day coverage.
 - Clarifies rainfall totals as sums of the active provider's available daily forecast values; shorter fallback horizons are not presented as full 15-day coverage.
 - Preserves Open-Meteo primary, MET Norway fallback, NOAA ONI monitoring, and the existing dashboard layout.
 
 Heat-index estimate is not an official PAGASA advisory. Follow PAGASA bulletins for official heat-index categories.
+
+
+## v1.0.4 data accuracy fixes
+- Null and missing numeric values remain unavailable; they are no longer silently formatted as zero.
+- Rainfall accumulation periods longer than the returned daily forecast coverage display as unavailable instead of implying zero rainfall.
+- Temperature trend title follows the actual number of daily forecast dates returned by the active provider.
+- Heat-index estimate explicitly indicates when estimation is not applicable below the calculation threshold, rather than presenting a misleading blank value.
+- ENSO panel displays the NOAA retrieval timestamp and indicates when cached/stale data is being shown.
+- Preserves the v1.0.3 dashboard design, Open-Meteo primary provider, MET Norway fallback, rainfall calculations, seasonal forecast and NOAA ONI integration.
+
+## Upgrade from v1.0.3
+1. Back up the current repository/project ZIP.
+2. Replace the repository project files with the contents of this release folder.
+3. Keep existing Render environment variables, especially WEATHER_USER_AGENT if configured.
+4. Commit and deploy the latest commit on Render.
+5. Verify `/api/health` reports version `1.0.4`.
+6. Test `/api/weather?lat=14.5995&lon=120.9842` and confirm null precipitation probability displays as unavailable in the dashboard.

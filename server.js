@@ -8,7 +8,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 const cache = new Map();
 const inFlight = new Map();
 const cooldowns = new Map();
-const USER_AGENT = process.env.WEATHER_USER_AGENT || 'CYXHUNTER WEATHER ALERT PH/1.0.2 (public weather dashboard; contact: admin@example.com)';
+const USER_AGENT = process.env.WEATHER_USER_AGENT || 'CYXHUNTER WEATHER ALERT PH/1.0.4 (public weather dashboard; contact: configure-WEATHER_USER_AGENT)';
 const TTL = { weather: 15*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
 const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 7*24*60*60*1000 };
 
@@ -138,7 +138,7 @@ function validCoords(lat,lon) {
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
 }
 app.get('/api/health',(_req,res)=>res.json({
-  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.0.3',
+  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.0.4',
   time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway']
 }));
 
@@ -240,4 +240,4 @@ app.get('/api/enso',async(_req,res)=>{
   catch(e){res.status(502).json({error:'NOAA ENSO index could not be retrieved.',detail:e.message});}
 });
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.0.3 running on port ${PORT}`));
+app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.0.4 running on port ${PORT}`));
