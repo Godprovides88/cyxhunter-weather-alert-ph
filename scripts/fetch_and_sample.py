@@ -193,29 +193,41 @@ def aggregate(fields):
 
 
 def ecmwf(lat, lon, tmp):
-    try:
-        from ecmwf.opendata import Client
-    except Exception as exc:
-        raise RuntimeError('ECMWF Open Data client is unavailable: ' + str(exc))
-    client = Client(source='ecmwf')
     target = str(Path(tmp) / 'ecmwf-oper.grib2')
-    # A single multi-step request reduces request overhead and supplies multiple
-    # samples per day for daily extrema and wind calculations.
+    log_path = Path(tmp) / 'ecmwf-client.log'
+    # Keep every client/progress message out of stdout. The parent process
+    # expects stdout to contain exactly one machine-readable JSON document.
+    os.environ['TQDM_DISABLE'] = '1'
     try:
-        with contextlib.redirect_stdout(sys.stderr):
-            client.retrieve(
-                type='fc', stream='oper', resol='0p25',
-                param=['2t', 'tp', '10u', '10v'],
-                step=list(FORECAST_HOURS), target=target
-            )
+        with open(log_path, 'w', encoding='utf-8') as log_stream:
+            with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
+                from ecmwf.opendata import Client
+                client = Client(source='ecmwf')
+                client.retrieve(
+                    type='fc', stream='oper', resol='0p25',
+                    param=['2t', 'tp', '10u', '10v'],
+                    step=list(FORECAST_HOURS), target=target
+                )
     except Exception as exc:
-        raise RuntimeError('ECMWF Open Data retrieval failed: ' + str(exc))
+        log_tail = ''
+        if log_path.exists():
+            log_tail = log_path.read_text(encoding='utf-8', errors='replace')[-1800:]
+        raise RuntimeError('ECMWF Open Data retrieval failed: ' + str(exc) + ((' | client log: ' + log_tail) if log_tail else ''))
+    file_path = Path(target)
+    if not file_path.exists():
+        raise RuntimeError('ECMWF retrieval completed without creating a GRIB2 file.')
+    file_size = file_path.stat().st_size
+    if file_size < 100:
+        raise RuntimeError(f'ECMWF returned an unexpectedly small GRIB2 file ({file_size} bytes).')
     fields = decode(target, lat, lon)
     if not fields:
-        raise RuntimeError('ECMWF GRIB2 file contained no decodable messages.')
+        raise RuntimeError(f'ECMWF GRIB2 file ({file_size} bytes) contained no decodable messages.')
+    daily = aggregate(fields)
+    if not daily:
+        raise RuntimeError(f'ECMWF GRIB2 file decoded {len(fields)} messages but contained no supported daily fields.')
     return {
         'run': 'Latest available ECMWF Open Data operational cycle',
-        'daily': aggregate(fields), 'fieldCount': len(fields),
+        'daily': daily, 'fieldCount': len(fields), 'downloadBytes': file_size,
         'samplingIntervalHours': 6,
     }
 
@@ -306,6 +318,7 @@ def main():
             'samplingIntervalHours': result['samplingIntervalHours'],
             'downloadedForecastFiles': result.get('downloadedForecastFiles'),
             'requestedForecastFiles': result.get('requestedForecastFiles'),
+            'downloadBytes': result.get('downloadBytes'),
             'daily': result['daily'],
         }, allow_nan=False))
 
@@ -314,6 +327,5 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as exc:
-        print(json.dumps({'ok': False, 'error': str(exc)}, allow_nan=False))
-        # Structured JSON is deliberately returned with exit status zero so the
-        # Node wrapper can parse the actual adapter error rather than stderr noise.
+        print(json.dumps({'ok': False, 'error': str(exc)}, allow_nan=False), flush=True)
+        # stdout is reserved for exactly one JSON response; diagnostics go to stderr.

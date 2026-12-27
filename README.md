@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.2.0
+# CYXHUNTER WEATHER ALERT PH — v1.2.5
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -221,3 +221,17 @@ This release explicitly installs the Debian `libeccodes0` runtime and sets `ECMW
 ### v1.2.4 validation notes
 
 JavaScript syntax and Python compilation checks pass. Offline tests in `python3 scripts/test_grib_aggregation.py` cover temperature conversion/extrema, precipitation de-accumulation across Manila dates, and paired wind-vector calculation. A Docker image build and live ECMWF/NOAA upstream downloads have not been run in this environment; verify both after deployment.
+
+
+## v1.2.5 — ECMWF adapter output isolation
+
+- Redirects ECMWF Open Data client output and progress messages to a temporary diagnostic log so stdout remains a single JSON response.
+- Disables common tqdm progress output in the adapter process.
+- Adds ECMWF GRIB2 file existence, minimum-size, decoded-message and supported-field checks, plus downloaded byte diagnostics.
+- Extends the adapter process timeout to allow the multi-step ECMWF retrieval to complete.
+- Preserves the v1.2.4 NOAA GFS acquisition and aggregation implementation. DWD ICON and JMA GSM remain disabled pending independent access, field and licensing validation.
+- No Windy API, scraping or derived data is used.
+
+### v1.2.5 verification
+
+Run `python3 scripts/test_grib_aggregation.py` and `node --check server.js` before deployment. Live upstream availability and a Render Docker build must be confirmed on the deployed service; local checks do not establish live forecast availability.
