@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.2.0",
-  "description": "Philippine weather dashboard with Docker/ecCodes GRIB2 decoding runtime and direct model-source integration layer",
+  "version": "1.2.1",
+  "description": "Philippine weather dashboard with Docker/ecCodes GRIB2 decoding runtime and direct GRIB2 model acquisition adapters",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

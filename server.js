@@ -141,7 +141,7 @@ function validCoords(lat,lon) {
   return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180;
 }
 app.get('/api/health',(_req,res)=>res.json({
-  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.2.0',runtime:'docker',decoder:'ecCodes',
+  ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:'1.2.1',runtime:'docker',decoder:'ecCodes',
   time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON','JMA GSM'],consensusMode:'direct-grib2-adapters'
 }));
 
@@ -248,21 +248,60 @@ app.get('/api/enso',async(_req,res)=>{
   catch(e){res.status(502).json({error:'NOAA ENSO index could not be retrieved.',detail:e.message});}
 });
 
-// Direct GRIB2 model comparison. The Open-Meteo gateway is intentionally not
-// used for consensus in v1.2.0. A model is counted only after its official
-// source adapter has downloaded, decoded and sampled a real forecast field.
+// Direct-source GRIB2 acquisition and point sampling. A model is counted only
+// when its official adapter downloads and decodes actual forecast fields.
+const os = require('os');
+const fs = require('fs/promises');
+const crypto = require('crypto');
+const GRIB_CACHE = new Map();
+const GRIB_TTL = 30 * 60 * 1000;
 const DIRECT_MODELS = [
-  {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',status:'adapter_pending'},
-  {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',status:'adapter_pending'},
-  {id:'dwd_icon',name:'DWD ICON Global',family:'DWD',source:'DWD Open Data',status:'adapter_pending'},
-  {id:'jma_gsm',name:'JMA GSM',family:'JMA',source:'JMA official data service',status:'not_verified'}
+  {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
+  {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
+  {id:'dwd_icon',name:'DWD ICON Global',family:'DWD',source:'DWD Open Data',enabled:false},
+  {id:'jma_gsm',name:'JMA GSM',family:'JMA',source:'JMA official data service',enabled:false}
 ];
+async function runGribAdapter(model, lat, lon) {
+  const key=`grib:${model.id}:${lat.toFixed(2)}:${lon.toFixed(2)}`;
+  const hit=GRIB_CACHE.get(key);
+  if(hit && Date.now()-hit.time<GRIB_TTL) return {...hit.data,cache:{cached:true,fetchedAt:new Date(hit.time).toISOString()}};
+  const {stdout}=await execFileAsync('/usr/bin/python3',[
+    path.join(__dirname,'scripts','fetch_and_sample.py'),model.id,String(lat),String(lon)
+  ],{timeout:180000,maxBuffer:2*1024*1024});
+  let data;
+  try { data=JSON.parse(stdout); } catch { throw new Error('GRIB adapter returned invalid JSON.'); }
+  if(!data.ok) throw new Error(data.error||'Source adapter failed.');
+  if(!Array.isArray(data.daily)||!data.daily.length) throw new Error('Source returned no validated daily fields.');
+  GRIB_CACHE.set(key,{time:Date.now(),data});
+  return {...data,cache:{cached:false,fetchedAt:new Date().toISOString()}};
+}
+function buildConsensus(results) {
+  const byDate=new Map();
+  for(const r of results) for(const d of r.daily||[]) {
+    if(!byDate.has(d.date)) byDate.set(d.date,{});
+    const row=byDate.get(d.date);
+    for(const variable of ['temperature_2m_max','temperature_2m_min','precipitation_sum','wind_speed_10m_max']) {
+      const v=d[variable]; if(Number.isFinite(v)) (row[variable]??=[]).push({model:r.name,value:v});
+    }
+  }
+  const daily=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,vars])=>{
+    const out={date}; for(const [k,items] of Object.entries(vars)) {const a=items.map(x=>x.value).sort((x,y)=>x-y);const mean=a.reduce((x,y)=>x+y,0)/a.length;out[k]={mean:Number(mean.toFixed(2)),median:Number((a.length%2?a[(a.length-1)/2]:(a[a.length/2-1]+a[a.length/2])/2).toFixed(2)),min:a[0],max:a.at(-1),spread:Number((a.at(-1)-a[0]).toFixed(2)),count:a.length,models:items};}return out;
+  });
+  return daily;
+}
 app.get('/api/consensus',async(req,res)=>{
   const lat=Number(req.query.lat),lon=Number(req.query.lon);
   if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
-  const models=DIRECT_MODELS.map(m=>({...m,status:'unavailable',daily:null,error:m.status==='not_verified'?'Official public GRIB2 access, Philippine coverage and reuse terms have not yet been verified.':'Direct GRIB2 acquisition adapter is not yet enabled; no forecast has been downloaded or decoded.'}));
-  res.json({location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only decoded official-source GRIB2 fields can contribute. Values must match location, valid time, units and variable. Nulls are excluded. No model is counted until its source adapter passes live validation.',models,daily:[],summary:{requestedModels:models.length,availableModels:0,consensusLabel:'Direct model adapters not yet validated',minimumModelsForConsensus:2,productionReady:false,notes:['v1.2.0 installs the Docker/ecCodes decoding runtime and direct-source interface.','ECMWF, NOAA and DWD source adapters require live acquisition and field-mapping validation before forecasts can be shown.','JMA GSM public access and reuse terms remain unverified.','The existing Open-Meteo → MET Norway weather dashboard remains separate and operational.']},attribution:'ECMWF Open Data is CC BY 4.0. NOAA and DWD data require source-specific attribution and terms review. JMA data are not enabled until access and terms are verified.'});
+  const models=await Promise.all(DIRECT_MODELS.map(async m=>{
+    if(!m.enabled)return {...m,status:'disabled',daily:null,error:m.id==='dwd_icon'?'DWD adapter is staged but not yet enabled; validate its current file catalogue and grid metadata before activation.':'JMA public GRIB2 access, Philippine coverage and reuse terms are not yet verified.'};
+    try {const data=await runGribAdapter(m,lat,lon);return {...m,status:'available',daily:data.daily,run:data.run,decoder:data.decoder,cache:data.cache};}
+    catch(e){return {...m,status:'unavailable',daily:null,error:e.message};}
+  }));
+  const available=models.filter(m=>m.status==='available');
+  const daily=buildConsensus(available);
+  const enough=available.length>=2;
+  res.json({location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Daily values are derived from matched forecast valid dates; nulls are excluded. Equal-weight arithmetic mean and median require at least two available independent models.',models,daily,summary:{requestedModels:models.length,availableModels:available.length,consensusLabel:enough?'Multi-model consensus':available.length===1?'Single-model forecast; no consensus':'No validated direct model data',minimumModelsForConsensus:2,productionReady:enough,notes:['ECMWF and NOAA adapters attempt live official-source acquisition and ecCodes point sampling.','DWD remains disabled pending validation of current catalogue, field naming and grid extraction.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. DWD and JMA remain disabled until their current access and reuse terms are verified.'});
 });
 
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.2.0 running on port ${PORT}`));
+app.listen(PORT,()=>console.log(`CYXHUNTER WEATHER ALERT PH v1.2.1 running on port ${PORT}`));

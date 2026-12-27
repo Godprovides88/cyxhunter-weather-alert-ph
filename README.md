@@ -176,3 +176,21 @@ ECMWF Open Data is GRIB2 and is distributed under CC BY 4.0; the provider publis
 ### Local development
 
 Use Docker to reproduce the production decoder environment: `docker build -t cyxhunter-weather-alert-ph .` then `docker run -p 3000:3000 -e WEATHER_USER_AGENT="CYXHUNTER WEATHER ALERT PH (contact: your-email@example.com)" cyxhunter-weather-alert-ph`.
+
+## v1.2.1 — direct GRIB2 acquisition adapters (validation release)
+
+- Adds a live ECMWF Open Data adapter using the official `ecmwf-opendata` client. It requests selected surface fields at 24-hour forecast steps and decodes them with ecCodes.
+- Adds a NOAA NOMADS GFS GRIB-filter adapter for a small Philippine-area subset and decodes downloaded GRIB2 fields with ecCodes.
+- `/api/consensus` executes enabled source adapters and includes only successfully downloaded and decoded daily values. Successful responses are cached independently for 30 minutes.
+- DWD ICON remains explicitly disabled pending a tested current catalogue/field mapping and native-grid extraction. JMA GSM remains disabled pending verification of public access, Philippine coverage and reuse terms.
+- No Open-Meteo data is used in the direct consensus route. The existing dashboard weather route continues to use Open-Meteo with MET Norway fallback.
+
+### v1.2.1 validation notes
+
+This is an adapter-validation release. A successful Docker build and ecCodes health check do not prove upstream forecast availability. Test `/api/consensus?lat=14.5995&lon=120.9842` and inspect each model's status/error. ECMWF Open Data is CC BY 4.0 and must be attributed. NOAA NOMADS offers GFS GRIB2 products and filter-based subset downloads. Source availability, latest cycle publication and field coverage can vary. Do not label the service production-ready unless at least two independent models return matching date/variable fields.
+
+Official technical references:
+- ECMWF Open Data download instructions: https://confluence.ecmwf.int/spaces/DAC/pages/738041083/ECMWF+open+data+getting+the+data
+- ECMWF Open Data licence and availability: https://www.ecmwf.int/en/forecasts/datasets/open-data
+- NOAA NOMADS GFS catalogue: https://nomads.ncep.noaa.gov/
+- NOAA NOMADS GRIB filter instructions: https://nomads.ncep.noaa.gov/info.php?page=gribfilter

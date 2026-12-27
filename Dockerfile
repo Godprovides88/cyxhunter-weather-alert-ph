@@ -5,14 +5,14 @@ ENV NODE_ENV=production \
     ECCODES_DEFINITION_PATH=/usr/share/eccodes/definitions
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-eccodes libeccodes-tools ca-certificates curl \
+    python3 python3-eccodes libeccodes-tools python3-pip ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-RUN chmod +x /app/scripts/grib_point.py
+RUN python3 -m pip install --no-cache-dir --break-system-packages ecmwf-opendata && chmod +x /app/scripts/grib_point.py /app/scripts/fetch_and_sample.py
 
 EXPOSE 3000
 CMD ["npm", "start"]
