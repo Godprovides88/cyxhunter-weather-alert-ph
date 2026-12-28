@@ -363,7 +363,7 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Keeps clearly labelled approximate calculations as a fallback when the USNO service is unavailable.
 - Preserves existing sunrise/sunset, weather providers, GRIB2 adapters and dashboard layout.
 
-## v1.3.9 – Data validation & reliability update
+## v1.3.10 – Data validation & reliability update
 
 - Astronomical dashboard explicitly identifies USNO API data and its retrieval time; fallback values are labelled as local estimates.
 - NOAA ONI parsing rejects missing/sentinel values and reports ENSO unavailable when no valid season exists instead of defaulting to Neutral.
@@ -374,3 +374,8 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Stable production deployment is not changed by this package.
 
 Validation performed locally: JavaScript syntax checks, Python compilation, GRIB aggregation tests, DWD URL/step parser tests, consensus quality tests, and ZIP integrity. Docker image build and live upstream API/model retrieval were not tested in this environment.
+
+
+## v1.3.10 — automatic version display synchronization
+
+The header badge, sidebar version label, and browser title now read the deployed version from `/api/health` (which uses `package.json`). Update `package.json` for each release; visible labels update automatically after deployment. If the health endpoint cannot verify the version, labels show “version unavailable” rather than a stale release number.

@@ -1,5 +1,22 @@
 const $ = (id) => document.getElementById(id);
 const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{} };
+
+// Keep every visible version label synchronized with the deployed server version.
+async function syncAppVersion(){
+  const labels=document.querySelectorAll('.app-version');
+  try{
+    const response=await fetch('/api/health',{cache:'no-store',headers:{'Accept':'application/json'}});
+    if(!response.ok)throw new Error(`Health endpoint returned ${response.status}`);
+    const health=await response.json();
+    if(!health.ok||!health.version)throw new Error('Deployed version is not available');
+    const version=`v${health.version}`;
+    labels.forEach(label=>{label.textContent=version;label.setAttribute('aria-label',`Application version ${version}`)});
+    document.title=`CYXHUNTER WEATHER ALERT PH ${version}`;
+  }catch(error){
+    // Keep the neutral placeholder rather than displaying a stale hard-coded version.
+    labels.forEach(label=>{label.textContent='version unavailable';label.title='Unable to verify the deployed application version'});
+  }
+}
 const fmt = (v, digits=0) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? '--' : Number(v).toFixed(digits);
 const sum = (arr, n) => (arr || []).slice(0,n).reduce((a,b)=>a+(Number.isFinite(Number(b))?Number(b):0),0);
 function estimateHeatIndexC(tempC, humidity){
@@ -206,4 +223,4 @@ async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encode
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
 $('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('consensusRefresh').addEventListener('click',loadConsensus);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a))});
-function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();initMap();loadAll();
+function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();
