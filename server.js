@@ -294,7 +294,17 @@ async function runGribAdapter(model, lat, lon) {
   try {
     ({stdout,stderr}=await execFileAsync('/usr/bin/python3',[
       path.join(__dirname,'scripts','fetch_and_sample.py'),model.id,String(lat),String(lon)
-    ],{timeout:Math.max(120000,Math.min(900000,Number(process.env.ECMWF_ADAPTER_TIMEOUT_MS)||720000)),maxBuffer:4*1024*1024,env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}}));
+    ],{
+      // Keep the dashboard responsive when an upstream model is rate-limited.
+      // ECMWF Open Data can reject or stall requests during connection-limit events;
+      // NOAA receives a longer window for its multi-file GFS acquisition.
+      timeout:Math.max(30000,Math.min(300000,Number(
+        process.env[model.id==='ecmwf_ifs'?'ECMWF_ADAPTER_TIMEOUT_MS':'NOAA_ADAPTER_TIMEOUT_MS']
+        || (model.id==='ecmwf_ifs'?90000:180000)
+      ))),
+      maxBuffer:4*1024*1024,
+      env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}
+    }));
   } catch(error) {
     stdout=error.stdout||''; stderr=error.stderr||error.message||'';
     const processDetail={exitCode:Number.isInteger(error.code)?error.code:null,signal:error.signal||null,killed:Boolean(error.killed),timedOut:Boolean(error.killed&&error.signal==='SIGTERM')};

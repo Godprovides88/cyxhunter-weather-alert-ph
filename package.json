@@ -1,6 +1,6 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Philippine weather dashboard with direct GRIB2 models and forecast quality assurance",
   "main": "server.js",
   "scripts": {
