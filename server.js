@@ -294,7 +294,7 @@ async function runGribAdapter(model, lat, lon) {
   try {
     ({stdout,stderr}=await execFileAsync('/usr/bin/python3',[
       path.join(__dirname,'scripts','fetch_and_sample.py'),model.id,String(lat),String(lon)
-    ],{timeout:360000,maxBuffer:4*1024*1024,env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1'}}));
+    ],{timeout:Math.max(120000,Math.min(900000,Number(process.env.ECMWF_ADAPTER_TIMEOUT_MS)||720000)),maxBuffer:4*1024*1024,env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}}));
   } catch(error) {
     stdout=error.stdout||''; stderr=error.stderr||error.message||'';
     const processDetail={exitCode:Number.isInteger(error.code)?error.code:null,signal:error.signal||null,killed:Boolean(error.killed),timedOut:Boolean(error.killed&&error.signal==='SIGTERM')};

@@ -228,42 +228,82 @@ def aggregate(fields):
 
 
 def ecmwf(lat, lon, tmp):
-    target = str(Path(tmp) / 'ecmwf-oper.grib2')
-    log_path = Path(tmp) / 'ecmwf-client.log'
-    # Keep every client/progress message out of stdout. The parent process
-    # expects stdout to contain exactly one machine-readable JSON document.
-    os.environ['TQDM_DISABLE'] = '1'
+    # Split the four required parameters into two smaller requests. Keeping U/V
+    # together is essential for paired wind-speed calculation.
+    groups = [
+        ("thermodynamics", ["2t", "tp"]),
+        ("wind", ["10u", "10v"]),
+    ]
+    all_fields = []
+    downloads = []
+    total_bytes = 0
+    timings = {}
+    os.environ["TQDM_DISABLE"] = "1"
+
     try:
-        with open(log_path, 'w', encoding='utf-8') as log_stream:
-            with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
-                from ecmwf.opendata import Client
-                client = Client(source='ecmwf')
-                client.retrieve(
-                    type='fc', stream='oper', resol='0p25',
-                    param=['2t', 'tp', '10u', '10v'],
-                    step=list(FORECAST_HOURS), target=target
-                )
+        from ecmwf.opendata import Client
+        client = Client(source="ecmwf")
     except Exception as exc:
-        log_tail = ''
-        if log_path.exists():
-            log_tail = log_path.read_text(encoding='utf-8', errors='replace')[-1800:]
-        raise RuntimeError('ECMWF Open Data retrieval failed: ' + str(exc) + ((' | client log: ' + log_tail) if log_tail else ''))
-    file_path = Path(target)
-    if not file_path.exists():
-        raise RuntimeError('ECMWF retrieval completed without creating a GRIB2 file.')
-    file_size = file_path.stat().st_size
-    if file_size < 100:
-        raise RuntimeError(f'ECMWF returned an unexpectedly small GRIB2 file ({file_size} bytes).')
-    fields = decode(target, lat, lon)
-    if not fields:
-        raise RuntimeError(f'ECMWF GRIB2 file ({file_size} bytes) contained no decodable messages.')
-    daily = aggregate(fields)
+        raise RuntimeError(f"ECMWF client initialization failed: {type(exc).__name__}: {exc}") from exc
+
+    for group_name, params in groups:
+        target = str(Path(tmp) / f"ecmwf-{group_name}.grib2")
+        log_path = Path(tmp) / f"ecmwf-{group_name}.log"
+        started = dt.datetime.now(UTC)
+        last_error = None
+        for attempt in range(1, 3):
+            try:
+                # Keep client/progress messages out of stdout; capture them for
+                # bounded diagnostics if the request fails.
+                with open(log_path, "w", encoding="utf-8") as log_stream:
+                    with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
+                        client.retrieve(
+                            type="fc", stream="oper", resol="0p25",
+                            param=params, step=list(FORECAST_HOURS), target=target
+                        )
+                file_path = Path(target)
+                if not file_path.exists():
+                    raise RuntimeError("retrieval returned without creating a GRIB2 file")
+                file_size = file_path.stat().st_size
+                if file_size < 100:
+                    raise RuntimeError(f"downloaded file is too small ({file_size} bytes)")
+                fields = decode(target, lat, lon)
+                if not fields:
+                    raise RuntimeError(f"GRIB2 file ({file_size} bytes) contained no decodable messages")
+                all_fields.extend(fields)
+                total_bytes += file_size
+                downloads.append({"group": group_name, "parameters": params, "attempt": attempt,
+                                  "downloadBytes": file_size, "decodedFields": len(fields)})
+                last_error = None
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(2)
+        elapsed = (dt.datetime.now(UTC) - started).total_seconds()
+        timings[group_name] = round(elapsed, 2)
+        if last_error is not None:
+            log_tail = ""
+            if log_path.exists():
+                log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:]
+            raise RuntimeError(
+                f"ECMWF {group_name} request failed after 2 attempts ({elapsed:.1f}s): "
+                f"{type(last_error).__name__}: {last_error}" +
+                ((" | client log: " + log_tail) if log_tail else "")
+            ) from last_error
+
+    daily = aggregate(all_fields)
     if not daily:
-        raise RuntimeError(f'ECMWF GRIB2 file decoded {len(fields)} messages but contained no supported daily fields.')
+        raise RuntimeError(f"ECMWF decoded {len(all_fields)} GRIB fields ({total_bytes} bytes) but no supported daily fields were extracted.")
     return {
-        'run': 'Latest available ECMWF Open Data operational cycle',
-        'daily': daily, 'fieldCount': len(fields), 'downloadBytes': file_size,
-        'samplingIntervalHours': 6,
+        "run": "Latest available ECMWF Open Data operational cycle",
+        "daily": daily,
+        "fieldCount": len(all_fields),
+        "downloadBytes": total_bytes,
+        "downloads": downloads,
+        "downloadTimingsSeconds": timings,
+        "totalAcquisitionSeconds": round(sum(timings.values()), 2),
+        "samplingIntervalHours": 6,
     }
 
 
@@ -365,6 +405,9 @@ def main():
             'missingForecastHours': result.get('missingForecastHours'),
             'coverageComplete': result.get('coverageComplete'),
             'downloadBytes': result.get('downloadBytes'),
+            'downloads': result.get('downloads'),
+            'downloadTimingsSeconds': result.get('downloadTimingsSeconds'),
+            'totalAcquisitionSeconds': result.get('totalAcquisitionSeconds'),
             'daily': result['daily'],
         }, allow_nan=False))
 

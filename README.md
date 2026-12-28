@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.2.8
+# CYXHUNTER WEATHER ALERT PH — v1.2.9
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -252,7 +252,7 @@ Run `python3 scripts/test_grib_aggregation.py` and `node --check server.js` befo
 - Existing model sources and conservative consensus threshold are unchanged.
 
 
-## v1.2.8 — ECMWF native-library diagnostics
+## v1.2.9 — ECMWF native-library diagnostics
 
 - Adds `/api/diagnostics/ecmwf`, which runs Python, ecCodes, ecmwflibs and ECMWF Open Data imports in separate processes.
 - Reports Python architecture, module import results, linker dependencies, process exit codes and signals without exposing environment secrets.
@@ -261,3 +261,12 @@ Run `python3 scripts/test_grib_aggregation.py` and `node --check server.js` befo
 - Preserves the existing NOAA GFS retrieval and aggregation logic; DWD and JMA remain disabled.
 
 After deployment, open `/api/diagnostics/ecmwf` before running the full consensus request.
+
+## v1.2.9 — ECMWF download optimization
+
+- Splits ECMWF acquisition into thermodynamics (`2t`, `tp`) and wind (`10u`, `10v`) requests, keeping wind components paired.
+- Retries each parameter group once and validates the GRIB2 file before decoding.
+- Reports per-group elapsed time, downloaded bytes, decoded field counts, and total acquisition time.
+- Makes the Node adapter timeout configurable with `ECMWF_ADAPTER_TIMEOUT_MS` (default 720000 ms; bounded 120000–900000 ms).
+- Preserves NOAA GFS acquisition and aggregation logic. DWD/JMA remain disabled; Windy is excluded.
+
