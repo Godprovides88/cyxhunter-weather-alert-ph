@@ -327,3 +327,21 @@ Offline validation: `npm test` runs synthetic precipitation overlap/de-accumulat
 - DWD Open Data: identify Deutscher Wetterdienst (DWD) as the source and comply with the current terms linked from https://opendata.dwd.de/README.txt.
 
 The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid is used for Philippine locations. Daily extrema and precipitation remain subject to the same sampling and quality checks as the other direct adapters.
+
+
+## v1.3.5 branding update
+
+- Displays the current application version beside the Weather Situation Room title.
+- Updates the sidebar version indicator to v1.3.5.
+- Shows the developer credit: Developed by Mark Louie Dolot.
+- Preserves existing weather dashboard features, model adapters, and data-quality safeguards.
+
+
+## v1.3.6 sunrise, sunset and moon phase
+
+- Adds a sky and astronomy panel for the selected forecast location.
+- Displays daily sunrise and sunset in Philippine Standard Time.
+- Displays the moon phase and estimated illuminated fraction.
+- Requests the provider's daily moon-phase value when available; calculates an approximate lunar phase when it is not returned.
+- Calculates approximate sunrise and sunset from the selected coordinates when the active fallback provider does not supply those fields.
+- Keeps the existing weather providers, model adapters, forecast tables and dashboard layout intact.

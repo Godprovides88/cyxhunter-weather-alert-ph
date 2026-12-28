@@ -51,7 +51,45 @@ async function loadAll(){
   loadConsensus();
   $('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';
 }
-function renderWeather(d){const c=d.current||{},day=d.daily||{};const t=day.time||[],p=day.precipitation_sum||[],max=day.temperature_2m_max||[],min=day.temperature_2m_min||[],feel=day.apparent_temperature_max||[];const rain24=sum(p,1),rain72=sum(p,3),rain7=sum(p,7),rain15=sum(p,15);const hi=estimateHeatIndexC(c.temperature_2m,c.relative_humidity_2m);$('heatIndex').textContent=hi===null?(Number(c.temperature_2m)<26.7?'Not applicable':'Unavailable'):fmt(hi,1)+'°C';$('forecastCoverage').textContent=`${t.length}-day forecast available · ${d._meta?.provider||'Weather provider'}${d._meta?.fallback?' backup':''}${d._meta?.stale?' · cached/stale':''}`;$('tempChartTitle').textContent=`${t.length}-day temperature trend`;$('currentTemp').textContent=fmt(c.temperature_2m);$('feelsLike').textContent=fmt(c.apparent_temperature)+'°C';$('humidity').textContent=fmt(c.relative_humidity_2m)+'%';$('wind').textContent=fmt(c.wind_speed_10m)+' km/h';$('rainNow').textContent=fmt(c.precipitation,1)+' mm';$('weatherIcon').textContent=weatherIcon(c.weather_code);$('currentCondition').textContent=weatherText(c.weather_code);$('currentDate').textContent=new Date(c.time||Date.now()).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});$('todayMax').textContent=fmt(max[0])+'°';$('todayMin').textContent=fmt(min[0])+'°';$('todayFeels').textContent=fmt(feel[0])+'°C';$('rainChance').textContent=fmt((day.precipitation_probability_max||[])[0])+'%';$('et0').textContent=fmt((day.et0_fao_evapotranspiration||[])[0],1)+' mm';$('rain24').textContent=fmt(rain24,1)+' mm';$('rain72').textContent=fmt(rain72,1)+' mm';$('rain7').textContent=fmt(rain7,1);$('rain15').textContent=fmt(rain15,1)+' mm';$('rainProgress').style.width=Math.min(100,rain7/200*100)+'%';renderAccum(p);renderRainChart(t,p);renderTempChart(t,max,min);if(state.marker)state.marker.bindPopup(`<b>${state.place}</b><br>${fmt(c.temperature_2m)}°C · ${weatherText(c.weather_code)}<br>7-day rainfall: ${fmt(rain7,1)} mm`);}
+function solarEvent(dateStr,lat,lon,isSunrise){
+  const date=new Date(`${dateStr}T12:00:00Z`);if(!Number.isFinite(date.getTime()))return null;
+  const n=Math.floor((Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())-Date.UTC(date.getUTCFullYear(),0,0))/86400000);
+  const lngHour=lon/15,t=n+((isSunrise?6:18)-lngHour)/24;
+  const M=(0.9856*t)-3.289;
+  let L=M+(1.916*Math.sin(M*Math.PI/180))+(0.020*Math.sin(2*M*Math.PI/180))+282.634;L=(L+360)%360;
+  let RA=Math.atan(0.91764*Math.tan(L*Math.PI/180))*180/Math.PI;RA=(RA+360)%360;RA+=(Math.floor(L/90)*90-Math.floor(RA/90)*90);RA/=15;
+  const sinDec=0.39782*Math.sin(L*Math.PI/180),cosDec=Math.cos(Math.asin(sinDec));
+  const cosH=(Math.cos(90.833*Math.PI/180)-(sinDec*Math.sin(lat*Math.PI/180)))/(cosDec*Math.cos(lat*Math.PI/180));
+  if(cosH>1||cosH< -1)return null;
+  const H=(isSunrise?360-Math.acos(cosH)*180/Math.PI:Math.acos(cosH)*180/Math.PI)/15;
+  const localMean=H+RA-(0.06571*t)-6.622;let utcHours=(localMean-lngHour+24)%24;
+  const out=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())+utcHours*3600000);
+  return out;
+}
+function moonInfo(dateStr,provided){
+  let phase=Number(provided);
+  if(!Number.isFinite(phase)||phase<0||phase>1){
+    const d=new Date(`${dateStr}T12:00:00Z`);const synodic=29.530588853;const epoch=Date.UTC(2000,0,6,18,14);phase=(((d.getTime()-epoch)/86400000)%synodic+synodic)%synodic/synodic;
+  }
+  const illumination=(1-Math.cos(2*Math.PI*phase))/2;
+  const names=['New Moon','Waxing Crescent','First Quarter','Waxing Gibbous','Full Moon','Waning Gibbous','Last Quarter','Waning Crescent'];
+  const index=Math.floor((phase*8+0.5)%8);const icons=['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'];
+  return {phase,name:names[index],icon:icons[index],illumination};
+}
+function renderSky(day){
+  const date=(day.time||[])[0]||new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const suppliedRise=day.sunrise?.[0],suppliedSet=day.sunset?.[0];
+  const rise=suppliedRise?new Date(suppliedRise):solarEvent(date,state.lat,state.lon,true);
+  const set=suppliedSet?new Date(suppliedSet):solarEvent(date,state.lat,state.lon,false);
+  const timeOpts={timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hour12:true};
+  $('sunriseTime').textContent=rise&&!Number.isNaN(rise.getTime())?new Intl.DateTimeFormat('en-PH',timeOpts).format(rise):'Unavailable';
+  $('sunsetTime').textContent=set&&!Number.isNaN(set.getTime())?new Intl.DateTimeFormat('en-PH',timeOpts).format(set):'Unavailable';
+  const dateText=new Date(`${date}T12:00:00`).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});
+  $('sunriseDate').textContent=dateText;$('sunsetDate').textContent=dateText;
+  const moon=moonInfo(date,day.moon_phase?.[0]);$('moonVisual').textContent=moon.icon;$('moonPhaseName').textContent=moon.name;$('moonIllumination').textContent=`${Math.round(moon.illumination*100)}% illuminated`;
+  $('skyNote').textContent=`Astronomical information for ${dateText} at ${state.place}. Sunrise/sunset ${suppliedRise&&suppliedSet?'from forecast provider':'calculated from location coordinates'}; moon phase ${Number.isFinite(Number(day.moon_phase?.[0]))?'from forecast provider':'calculated from the lunar cycle'}. Times shown in Philippine Standard Time.`;
+}
+function renderWeather(d){const c=d.current||{},day=d.daily||{};renderSky(day);const t=day.time||[],p=day.precipitation_sum||[],max=day.temperature_2m_max||[],min=day.temperature_2m_min||[],feel=day.apparent_temperature_max||[];const rain24=sum(p,1),rain72=sum(p,3),rain7=sum(p,7),rain15=sum(p,15);const hi=estimateHeatIndexC(c.temperature_2m,c.relative_humidity_2m);$('heatIndex').textContent=hi===null?(Number(c.temperature_2m)<26.7?'Not applicable':'Unavailable'):fmt(hi,1)+'°C';$('forecastCoverage').textContent=`${t.length}-day forecast available · ${d._meta?.provider||'Weather provider'}${d._meta?.fallback?' backup':''}${d._meta?.stale?' · cached/stale':''}`;$('tempChartTitle').textContent=`${t.length}-day temperature trend`;$('currentTemp').textContent=fmt(c.temperature_2m);$('feelsLike').textContent=fmt(c.apparent_temperature)+'°C';$('humidity').textContent=fmt(c.relative_humidity_2m)+'%';$('wind').textContent=fmt(c.wind_speed_10m)+' km/h';$('rainNow').textContent=fmt(c.precipitation,1)+' mm';$('weatherIcon').textContent=weatherIcon(c.weather_code);$('currentCondition').textContent=weatherText(c.weather_code);$('currentDate').textContent=new Date(c.time||Date.now()).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});$('todayMax').textContent=fmt(max[0])+'°';$('todayMin').textContent=fmt(min[0])+'°';$('todayFeels').textContent=fmt(feel[0])+'°C';$('rainChance').textContent=fmt((day.precipitation_probability_max||[])[0])+'%';$('et0').textContent=fmt((day.et0_fao_evapotranspiration||[])[0],1)+' mm';$('rain24').textContent=fmt(rain24,1)+' mm';$('rain72').textContent=fmt(rain72,1)+' mm';$('rain7').textContent=fmt(rain7,1);$('rain15').textContent=fmt(rain15,1)+' mm';$('rainProgress').style.width=Math.min(100,rain7/200*100)+'%';renderAccum(p);renderRainChart(t,p);renderTempChart(t,max,min);if(state.marker)state.marker.bindPopup(`<b>${state.place}</b><br>${fmt(c.temperature_2m)}°C · ${weatherText(c.weather_code)}<br>7-day rainfall: ${fmt(rain7,1)} mm`);}
 function renderAccum(p){const labels=[['24 hours',1],['72 hours',3],['5 days',5],['7 days',7],['10 days',10],['15 days',15]];const values=labels.map(([label,n])=>({label,n,value:p.length>=n?sum(p,n):null}));const max=Math.max(1,...values.map(x=>x.value??0));$('accumRows').innerHTML=values.map(({label,value})=>`<div class="accum-item"><span>${label}</span><div class="bar-track"><i style="width:${value===null?0:Math.max(0,value/max*100)}%"></i></div><b>${value===null?'Unavailable':fmt(value,1)+' mm'}</b></div>`).join('')}
 function chartBase(){return {responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#9bb1c9',font:{size:10},usePointStyle:true,boxWidth:7}},tooltip:{backgroundColor:'#07182a',borderColor:'#315575',borderWidth:1,titleColor:'#fff',bodyColor:'#d8e8f7'}},scales:{x:{ticks:{color:'#829bb5',font:{size:9},maxRotation:0},grid:{display:false}},y:{ticks:{color:'#829bb5',font:{size:9}},grid:{color:'rgba(140,170,200,.10)'}}}}}
 function setChart(id,config){if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),config)}
