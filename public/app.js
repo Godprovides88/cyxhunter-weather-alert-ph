@@ -49,9 +49,16 @@ function renderEnso(d){if(d.error){$('ensoSignal').textContent='ENSO data unavai
 async function loadSeasonal(){try{const d=await getJSON(`/api/seasonal?lat=${state.lat}&lon=${state.lon}`);const times=d.daily?.time||[];const temps=d.daily?.temperature_2m_mean||[];const rain=d.daily?.precipitation_sum||[];if(!times.length)throw new Error('No seasonal data returned.');const months={};times.forEach((date,i)=>{const key=date.slice(0,7);months[key]??={temp:[],rain:0};if(Number.isFinite(temps[i]))months[key].temp.push(temps[i]);months[key].rain+=Number(rain[i])||0});const labels=Object.keys(months).slice(0,12);const t=labels.map(k=>months[k].temp.length?months[k].temp.reduce((a,b)=>a+b,0)/months[k].temp.length:null);const r=labels.map(k=>months[k].rain);const cfg=chartBase();cfg.scales.y.title={display:true,text:'Mean temp (°C) / rainfall (mm)',color:'#91a7c0',font:{size:9}};setChart('seasonChart',{type:'bar',data:{labels:labels.map(k=>new Date(k+'-15T12:00:00').toLocaleDateString('en-PH',{month:'short',year:'2-digit'})),datasets:[{type:'bar',label:'Rainfall (mm)',data:r,backgroundColor:'rgba(57,161,222,.48)',borderRadius:4,yAxisID:'y'},{type:'line',label:'Mean temperature (°C)',data:t,borderColor:'#ffb56e',backgroundColor:'#ffb56e',tension:.3,pointRadius:2,yAxisID:'y1'}]},options:{...cfg,scales:{...cfg.scales,y:{...cfg.scales.y,position:'left'},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#ffbd87',font:{size:9}}}}}});$('seasonNote').textContent='Seasonal model: ECMWF SEAS5 via Open-Meteo. Monthly values are aggregated from daily model output. Availability and lead time vary; check official PAGASA outlooks.';}catch(e){$('seasonNote').textContent='Seasonal model data is currently unavailable for this location or initialization. '+e.message+' Check PAGASA seasonal outlooks for official guidance.';}}
 
 function consensusCell(x,unit=''){
-  if(!x||x.count===0||x.mean===null)return '—';
-  const spread=x.count>1?`${fmt(x.min,1)}–${fmt(x.max,1)}`:'single model';
-  return `<b>${fmt(x.mean,1)}${unit}</b><small>${spread}</small>`;
+  if(!x||!Number(x.count))return '—';
+  if(Number(x.count)===1){
+    const source=x.models?.[0];
+    const value=source?.value;
+    if(!Number.isFinite(Number(value)))return '—';
+    return `<b>${fmt(value,1)}${unit}</b><small>Single model · ${source.model||'source unavailable'}</small>`;
+  }
+  if(!Number.isFinite(Number(x.mean)))return '—';
+  const spread=`${fmt(x.min,1)}–${fmt(x.max,1)}`;
+  return `<b>${fmt(x.mean,1)}${unit}</b><small>Mean · range ${spread}</small>`;
 }
 async function loadConsensus(){
   const status=$('consensusStatus');if(status)status.textContent='Loading model comparison…';
@@ -67,9 +74,9 @@ async function loadConsensus(){
     const rainFlags=(quality.flags||[]).filter(x=>x.variable==='precipitation_sum').length;
     const incomplete=(quality.incompleteDays||[]).length;
     $('consensusNote').textContent=d.summary.availableModels>=2?
-      `Mean and median use matching independent model values; range shows minimum–maximum output. QA: ${quality.status||'not reported'}. ${rainFlags?`${rainFlags} rainfall disagreement flag(s): review individual model totals before relying on the rainfall mean. `:''}${incomplete?`${incomplete} incomplete model-day sample(s) are flagged. `:''}Production readiness: ${d.summary.productionReady?'passed current screening':'not yet cleared by quality screening'}.`:
-      d.summary.availableModels===1?'Only one model is available: values are shown for reference, but this is not a multi-model consensus.':
-      'Direct GRIB2 source adapters are not yet live-validated in this build. The regular dashboard forecast remains separate and operational.';
+      `Each table cell uses the existing algorithm: mean and range when at least two models provide that variable; otherwise the available single-model value is shown and identified. QA: ${quality.status||'not reported'}. ${rainFlags?`${rainFlags} rainfall disagreement flag(s): review individual model totals before relying on the rainfall mean. `:''}${incomplete?`${incomplete} incomplete model-day sample(s) are flagged. `:''}Production readiness: ${d.summary.productionReady?'passed current screening':'not yet cleared by quality screening'}.`:
+      d.summary.availableModels===1?'Single-model values are populated from the available forecast and labelled by source. No multi-model mean or median is calculated; production readiness remains subject to QA.':
+      'No direct GRIB2 model data is currently available. The regular dashboard forecast remains separate and operational.';
   }catch(e){
     $('consensusStatus').textContent='Model comparison unavailable';
     $('consensusMeta').textContent=e.message;

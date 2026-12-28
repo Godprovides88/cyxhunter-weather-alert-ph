@@ -297,3 +297,13 @@ Quality thresholds are screening rules, not calibrated probabilities or a guaran
 - Keeps NOAA GFS, ECMWF IFS, the existing primary dashboard, and the separate test deployment workflow. DWD/JMA remain disabled; Windy is excluded.
 
 Offline validation: `npm test` runs synthetic precipitation overlap/de-accumulation tests and consensus quality tests. A Docker image build and live ECMWF/NOAA source retrieval must still be validated on the test Render service.
+
+
+## v1.3.2 — Single-Model Table Population
+
+- Populates each Data Consensus table cell when at least one validated model provides that variable/date.
+- Displays the source model's raw value and a single-model label when only one model supplies a variable.
+- Automatically retains the existing mean, median and min/max range algorithm when two or more models supply the same variable/date.
+- Handles mixed availability per variable: multi-model consensus for shared fields and clearly labelled single-model values for fields with only one source.
+- Keeps insufficient-data, incomplete-data, disagreement QA and production-readiness safeguards; showing a value does not imply consensus or production approval.
+- Updates displayed version to v1.3.2. Preserves the primary weather dashboard, ECMWF/NOAA adapters, disabled DWD/JMA state and Windy exclusion.
