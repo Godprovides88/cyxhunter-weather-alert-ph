@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import re
 import urllib.request
+import urllib.error
 import warnings
 import importlib
 import faulthandler
@@ -55,16 +56,33 @@ FORECAST_HOURS = tuple(range(6, 121, 6))
 
 
 def http_grib(url, target, timeout=35):
-    req = urllib.request.Request(url, headers={
-        'User-Agent': UA,
-        'Accept': 'application/octet-stream',
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        data = response.read()
-    if len(data) < 100 or b'GRIB' not in data[:32]:
-        raise RuntimeError('Source did not return a valid GRIB message; the forecast file may not be published.')
-    Path(target).write_bytes(data)
-    return len(data)
+    # Retry transient connection resets and server errors with bounded backoff.
+    # Do not retry missing forecast files (404) or invalid GRIB payloads.
+    last_error = None
+    for attempt in range(1, 4):
+        req = urllib.request.Request(url, headers={
+            'User-Agent': UA,
+            'Accept': 'application/octet-stream',
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                data = response.read()
+            if len(data) < 100 or b'GRIB' not in data[:32]:
+                raise RuntimeError('Source did not return a valid GRIB message; the forecast file may not be published.')
+            Path(target).write_bytes(data)
+            return len(data)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 410):
+                raise RuntimeError(f'Official source file is not published (HTTP {exc.code}).') from exc
+            last_error = exc
+            if exc.code not in (408, 425, 429, 500, 502, 503, 504) or attempt == 3:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            last_error = exc
+            if attempt == 3:
+                raise RuntimeError(f'Transient source connection failed after {attempt} attempts: {type(exc).__name__}: {exc}') from exc
+        time.sleep(1.5 * attempt)
+    raise RuntimeError(f'Source download failed after retries: {last_error}')
 
 
 def nearest(latitudes, longitudes, lat, lon):

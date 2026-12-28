@@ -362,3 +362,15 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Uses USNO primary phase event timestamps for the upcoming lunar calendar.
 - Keeps clearly labelled approximate calculations as a fallback when the USNO service is unavailable.
 - Preserves existing sunrise/sunset, weather providers, GRIB2 adapters and dashboard layout.
+
+## v1.3.9 – Data validation & reliability update
+
+- Astronomical dashboard explicitly identifies USNO API data and its retrieval time; fallback values are labelled as local estimates.
+- NOAA ONI parsing rejects missing/sentinel values and reports ENSO unavailable when no valid season exists instead of defaulting to Neutral.
+- Incomplete direct-model forecast dates are visibly labelled in the daily comparison table; existing QA readiness gates remain in force.
+- Direct GRIB downloads retry transient connection failures and selected temporary HTTP errors with bounded backoff; missing official files are not repeatedly retried.
+- ECMWF adapter timeout default increased to four minutes (configurable with `ECMWF_ADAPTER_TIMEOUT_MS`, still bounded by the service limit).
+- DWD remains enabled for monitored retrieval attempts; only successfully downloaded and decoded data count as available. JMA remains disabled pending verification. Windy is not used.
+- Stable production deployment is not changed by this package.
+
+Validation performed locally: JavaScript syntax checks, Python compilation, GRIB aggregation tests, DWD URL/step parser tests, consensus quality tests, and ZIP integrity. Docker image build and live upstream API/model retrieval were not tested in this environment.
