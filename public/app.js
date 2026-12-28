@@ -184,20 +184,28 @@ async function loadSeasonal(){
     const tempAnom=Array.isArray(m.temperature_2m_anomaly)?m.temperature_2m_anomaly:[];
     if(!times.length)throw new Error('No monthly forecast dates were returned.');
     const valid=(v)=>v!==null&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
-    const rows=times.map((date,i)=>({date,rain:valid(rain[i]),rainAnom:valid(rainAnom[i]),temp:valid(temps[i]),tempAnom:valid(tempAnom[i])}));
+    const rows=times.map((date,i)=>{
+      const r=valid(rain[i]),ra=valid(rainAnom[i]),t=valid(temps[i]),ta=valid(tempAnom[i]);
+      return {date,rain:r,rainAnom:ra,rainNormal:r!==null&&ra!==null?r-ra:null,temp:t,tempAnom:ta,tempNormal:t!==null&&ta!==null?t-ta:null};
+    });
     const labels=rows.map(x=>new Date(x.date+'T12:00:00').toLocaleDateString('en-PH',{month:'short',year:'2-digit'}));
     const cfg=chartBase();cfg.scales.y.title={display:true,text:'Monthly precipitation (mm)',color:'#91a7c0',font:{size:9}};
     setChart('seasonChart',{type:'bar',data:{labels,datasets:[
-      {type:'bar',label:'Monthly precipitation (mm)',data:rows.map(x=>x.rain),backgroundColor:'rgba(57,161,222,.48)',borderRadius:4,yAxisID:'y'},
+      {type:'bar',label:'Forecast rainfall (mm)',data:rows.map(x=>x.rain),backgroundColor:'rgba(57,161,222,.55)',borderColor:'#39a1de',borderWidth:1,borderRadius:4,yAxisID:'y'},
+      {type:'line',label:'Model climatology (mm)',data:rows.map(x=>x.rainNormal),borderColor:'#a9c4df',backgroundColor:'#a9c4df',borderDash:[5,4],tension:.2,pointRadius:2,yAxisID:'y'},
       {type:'line',label:'Mean temperature (°C)',data:rows.map(x=>x.temp),borderColor:'#ffb56e',backgroundColor:'#ffb56e',tension:.3,pointRadius:2,yAxisID:'y1'}
-    ]},options:{...cfg,scales:{...cfg.scales,y:{...cfg.scales.y,position:'left',beginAtZero:true},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#ffbd87',font:{size:9}}}}}});
-    const fmtVal=(v,digits=1)=>v===null?'—':`${v>0?'+':''}${v.toFixed(digits)}`;
-    const rowsHtml=rows.map(x=>`<tr><td>${new Date(x.date+'T12:00:00').toLocaleDateString('en-PH',{month:'long',year:'numeric'})}</td><td>${x.rain===null?'—':x.rain.toFixed(1)}</td><td>${fmtVal(x.rainAnom)}${x.rainAnom===null?'':' mm'}</td><td>${x.temp===null?'—':x.temp.toFixed(1)}</td><td>${fmtVal(x.tempAnom)}${x.tempAnom===null?'':' °C'}</td></tr>`).join('');
+    ]},options:{...cfg,scales:{...cfg.scales,y:{...cfg.scales.y,position:'left',beginAtZero:true},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#ffbd87',font:{size:9}},title:{display:true,text:'Temperature (°C)',color:'#ffbd87',font:{size:9}}}}}});
+    const signed=(v,digits=1)=>v===null?'—':`${v>0?'+':''}${v.toFixed(digits)}`;
+    const rowsHtml=rows.map(x=>`<tr><td>${new Date(x.date+'T12:00:00').toLocaleDateString('en-PH',{month:'long',year:'numeric'})}</td><td>${x.rain===null?'—':x.rain.toFixed(1)}</td><td>${signed(x.rainAnom)}${x.rainAnom===null?'':' mm'}</td><td>${x.rainNormal===null?'—':x.rainNormal.toFixed(1)}</td><td>${x.temp===null?'—':x.temp.toFixed(1)}</td><td>${signed(x.tempAnom)}${x.tempAnom===null?'':' °C'}</td></tr>`).join('');
     const table=$('seasonTable');
-    if(table)table.innerHTML=`<div class="season-table-wrap"><table class="season-table"><thead><tr><th>Month</th><th>Rain (mm)</th><th>Rain anomaly (mm)</th><th>Temp (°C)</th><th>Temp anomaly (°C)</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+    if(table)table.innerHTML=`<div class="season-table-wrap"><table class="season-table"><thead><tr><th>Month</th><th>Forecast rain (mm)</th><th>Rain anomaly (mm)</th><th>Model normal (mm)</th><th>Mean temp (°C)</th><th>Temp anomaly (°C)</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     const q=d.quality||{},warnings=Array.isArray(q.warnings)?q.warnings:[];
     const fetched=d._meta?.fetchedAt?new Date(d._meta.fetchedAt).toLocaleString('en-PH'):'not reported';
-    note.textContent=`${d.model||'ECMWF SEAS5'} · ${d.resolutionKm||36} km grid · ${state.place} (${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}). Monthly values are taken directly from the seasonal API, not summed from daily data. Anomaly = forecast minus model climatology. ${warnings.length?`Data quality: ${warnings.join(' ')}`:'Monthly fields passed basic completeness checks.'} Retrieved: ${fetched}. Area-scale, uncorrected guidance; not a precise local forecast.`;
+    const loc=d.location||{};
+    const requested=`${Number(loc.requestedLatitude??state.lat).toFixed(4)}° N, ${Number(loc.requestedLongitude??state.lon).toFixed(4)}° E`;
+    const grid=Number.isFinite(Number(loc.gridLatitude))&&Number.isFinite(Number(loc.gridLongitude))?`${Number(loc.gridLatitude).toFixed(4)}°, ${Number(loc.gridLongitude).toFixed(4)}°`: 'not reported';
+    const validMonths=rows.length;
+    note.textContent=`${d.model||'ECMWF SEAS5'} · ${d.resolutionKm||36} km grid · ${state.place}. Requested point: ${requested}; sampled model grid point: ${grid}. Showing ${validMonths} month(s) returned by the API; no extra months are generated. Model normal is estimated as forecast minus anomaly. Retrieved: ${fetched}. Data quality: ${q.status||'not reported'}${warnings.length?` · ${warnings.join(' ')}`:''}. Seasonal guidance is not bias-corrected or a precise local forecast; anomalies use the model's own climatology.`;
   }catch(e){
     const table=$('seasonTable');if(table)table.innerHTML='';
     note.textContent='Seasonal outlook unavailable or failed validation. No estimated or zero-filled values are displayed. '+e.message+' Check official PAGASA seasonal outlooks.';

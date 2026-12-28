@@ -407,3 +407,11 @@ Docker image builds and live upstream retrieval must be verified on the separate
 - The existing weather forecast, ENSO monitor, astronomical calculations, direct model adapters, and automatic version synchronization are retained.
 
 Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-meteo.com/en/docs/seasonal-forecast-api. The service documents a 36 km grid, 51 ensemble members, up to seven months of SEAS5 guidance, and warns that data are not bias-corrected for precise local conditions.
+
+## v1.3.13 seasonal outlook presentation
+- Seasonal charts use only the monthly dates returned by the Open-Meteo Seasonal API; no additional months are fabricated.
+- The chart compares forecast monthly rainfall with estimated model climatology (forecast minus precipitation anomaly).
+- The table displays rainfall anomaly, model-normal rainfall, mean temperature and temperature anomaly.
+- API metadata distinguishes requested coordinates from the returned SEAS5 grid-point coordinates.
+- The seasonal note displays the retrieval timestamp, grid resolution, data-quality status and area-scale/non-bias-corrected limitation.
+- Temperature and rainfall anomalies remain model-relative guidance, not official PAGASA forecasts.

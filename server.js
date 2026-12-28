@@ -278,7 +278,7 @@ function validateSeasonalPayload(raw,lat,lon){
     if(validCount===0)quality.warnings.push(`${field} contains no valid numeric values.`);
   }
   if(!fields.some(f=>quality.fields[f]?.validCount>0))throw new Error('The seasonal response contains no usable monthly forecast values.');
-  return {...raw,quality:{...quality,status:quality.warnings.length?'partial':'validated'},location:{latitude:lat,longitude:lon},model:'ECMWF SEAS5',resolutionKm:36,interpretation:'Area-scale seasonal guidance; not bias-corrected or a precise local forecast.'};
+  return {...raw,quality:{...quality,status:quality.warnings.length?'partial':'validated'},location:{requestedLatitude:lat,requestedLongitude:lon,gridLatitude:Number.isFinite(Number(raw.latitude))?Number(raw.latitude):null,gridLongitude:Number.isFinite(Number(raw.longitude))?Number(raw.longitude):null,timezone:raw.timezone||'Asia/Manila'},model:'ECMWF SEAS5',resolutionKm:36,interpretation:'Area-scale seasonal guidance; not bias-corrected or a precise local forecast.'};
 }
 
 app.get('/api/seasonal',async(req,res)=>{
