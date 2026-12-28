@@ -96,6 +96,22 @@ function moonRiseSet(dateStr,lat,lon){
   for(let t=start.getTime()+step;t<=end.getTime();t+=step){const curT=new Date(t),cur=moonAlt(curT,lat,lon)-0.125;if((prev<=0&&cur>0)||(prev>=0&&cur<0)){let lo=prevT.getTime(),hi=t;for(let i=0;i<18;i++){const mid=(lo+hi)/2,v=moonAlt(new Date(mid),lat,lon)-0.125;if((prev<=0&&v>0)||(prev>=0&&v<0))hi=mid;else lo=mid;}const event=new Date((lo+hi)/2);if(cur>prev&&!rise)rise=event;else if(cur<prev&&!set)set=event;}prev=cur;prevT=curT;}return {rise,set};
 }
 function fmtLocalTime(d){return d?new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hour12:true}).format(d):'No horizon crossing';}
+async function loadAuthoritativeLunar(date,lat,lon){
+  const url=`/api/astronomy?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&date=${encodeURIComponent(date)}`;
+  const data=await getJSON(url,{timeoutMs:20000});
+  if(!data.ok)throw new Error(data.error||'Astronomical source unavailable');
+  const parseLocal=(value)=>{
+    if(!value||String(value).toLowerCase()==='null')return null;
+    const match=String(value).trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);if(!match)return null;
+    let hour=Number(match[1]);const minute=Number(match[2]),ampm=match[3]?.toUpperCase();
+    if(ampm){if(hour===12)hour=0;if(ampm==='PM')hour+=12;}
+    if(hour>23||minute>59)return null;
+    const dt=new Date(`${date}T00:00:00+08:00`);dt.setHours(hour,minute,0,0);return dt;
+  };
+  const phaseIcons={'New Moon':'🌑','First Quarter':'🌓','Full Moon':'🌕','Last Quarter':'🌗'};
+  const phaseDates=(data.phases||[]).map(x=>({name:x.name,icon:phaseIcons[x.name]||'🌙',date:new Date(`${x.date}T${x.timeUTC||'00:00'}:00Z`)}));
+  return {...data,rise:parseLocal(data.moonrise),set:parseLocal(data.moonset),phaseDates};
+}
 function nextLunarEvents(){
  const labels=[['New Moon',0,'🌑'],['First Quarter',.25,'🌓'],['Full Moon',.5,'🌕'],['Last Quarter',.75,'🌗']],now=new Date(),out=[];
  for(let h=0;h<36*24&&out.length<4;h++){const d=new Date(now.getTime()+h*3600000),p=lunarPhaseAt(d);for(const [name,target,icon] of labels){const prev=lunarPhaseAt(new Date(d.getTime()-3600000));if(Math.abs(((p-target+.5+1)%1)-.5)<(1/SYNODIC/24*1.2)&&Math.abs(((prev-target+.5+1)%1)-.5)>(1/SYNODIC/24*1.2)){out.push({name,icon,date:d});}}}
@@ -112,8 +128,23 @@ function renderSky(day){
   $('sunsetTime').textContent=set&&!Number.isNaN(set.getTime())?new Intl.DateTimeFormat('en-PH',timeOpts).format(set):'Unavailable';
   const dateText=new Date(`${date}T12:00:00`).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});
   $('sunriseDate').textContent=dateText;$('sunsetDate').textContent=dateText;
-  const moon=moonInfo(date,day.moon_phase?.[0]);$('moonVisual').textContent=moon.icon;$('moonPhaseName').textContent=moon.name;$('moonIllumination').textContent=`${Math.round(moon.illumination*100)}% illuminated`;
-  const lunar=moonRiseSet(date,state.lat,state.lon);$('moonriseTime').textContent=fmtLocalTime(lunar.rise);$('moonsetTime').textContent=fmtLocalTime(lunar.set);$('moonriseDate').textContent=dateText+' · PST';$('moonsetDate').textContent=dateText+' · PST';
+  const moon=moonInfo(date,day.moon_phase?.[0]);$('moonVisual').textContent=moon.icon;$('moonPhaseName').textContent=moon.name;$('moonIllumination').textContent=`${Math.round(moon.illumination*100)}% illuminated · estimated`;
+  $('moonriseTime').textContent='Checking USNO…';$('moonsetTime').textContent='Checking USNO…';$('moonriseDate').textContent=dateText+' · PST';$('moonsetDate').textContent=dateText+' · PST';
+  const requestLat=state.lat,requestLon=state.lon,requestPlace=state.place;
+  loadAuthoritativeLunar(date,requestLat,requestLon).then(authority=>{
+    if(requestLat!==state.lat||requestLon!==state.lon)return;
+    $('moonriseTime').textContent=fmtLocalTime(authority.rise);$('moonsetTime').textContent=fmtLocalTime(authority.set);
+    if(authority.moonPhase){$('moonPhaseName').textContent=authority.moonPhase;$('moonVisual').textContent=({'New Moon':'🌑','Waxing Crescent':'🌒','First Quarter':'🌓','Waxing Gibbous':'🌔','Full Moon':'🌕','Waning Gibbous':'🌖','Last Quarter':'🌗','Waning Crescent':'🌘'}[authority.moonPhase]||'🌙');}
+    if(Number.isFinite(authority.illuminationFraction))$('moonIllumination').textContent=`${(authority.illuminationFraction*100).toFixed(1)}% illuminated at local noon`;
+    const events=authority.phaseDates||[];$('lunarEvents').innerHTML=events.length?events.map(x=>`<div class="lunar-event"><span class="phase-icon">${x.icon}</span><b>${x.name}</b><small>${new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(x.date)}</small></div>`).join(''):'<span>Upcoming phase dates unavailable.</span>';
+    $('skyNote').textContent=`Astronomical data for ${dateText} at ${requestPlace}. Moonrise, moonset, phase, illumination and primary phase dates from the US Naval Observatory. Illumination is stated at local noon; rise/set can vary with local terrain and atmospheric conditions. Times shown in Philippine Standard Time.`;
+  }).catch(error=>{
+    if(requestLat!==state.lat||requestLon!==state.lon)return;
+    const lunar=moonRiseSet(date,requestLat,requestLon);$('moonriseTime').textContent=fmtLocalTime(lunar.rise)+' · estimated';$('moonsetTime').textContent=fmtLocalTime(lunar.set)+' · estimated';
+    $('moonIllumination').textContent=`${Math.round(moon.illumination*100)}% illuminated · estimated`;
+    const events=nextLunarEvents();$('lunarEvents').innerHTML=events.length?events.map(x=>`<div class="lunar-event"><span class="phase-icon">${x.icon}</span><b>${x.name}</b><small>${new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(x.date)}</small></div>`).join(''):'<span>Upcoming phase dates unavailable.</span>';
+    $('skyNote').textContent=`USNO astronomical service unavailable (${error.message}). Showing clearly labelled local estimates; do not treat them as authoritative.`;
+  });
   if(rise&&set&&!Number.isNaN(rise.getTime())&&!Number.isNaN(set.getTime())){let mins=Math.round((set-rise)/60000);if(mins<0)mins+=1440;$('daylightDuration').textContent=`${Math.floor(mins/60)} h ${mins%60} m`;}else $('daylightDuration').textContent='Unavailable';
   const events=nextLunarEvents();$('lunarEvents').innerHTML=events.length?events.map(x=>`<div class="lunar-event"><span class="phase-icon">${x.icon}</span><b>${x.name}</b><small>${new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(x.date)}</small></div>`).join(''):'<span>Upcoming phase dates unavailable.</span>';
   $('skyNote').textContent=`Astronomical estimates for ${dateText} at ${state.place}. Sunrise/sunset ${suppliedRise&&suppliedSet?'from forecast provider':'calculated from coordinates'}; moon phase calculated from the lunar cycle. Moonrise/moonset are estimated using lunar position and a local horizon search; local terrain and atmospheric refraction can shift observed times. All times shown in Philippine Standard Time.`;

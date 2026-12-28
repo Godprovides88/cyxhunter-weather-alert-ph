@@ -353,3 +353,12 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Added an upcoming lunar phase calendar (New Moon, First Quarter, Full Moon and Last Quarter).
 - Expanded astronomy cards while preserving the existing weather dashboard and forecast pipeline.
 - Lunar rise/set values are calculated estimates; local terrain and atmospheric refraction may affect observed times.
+
+
+## v1.3.8 – Lunar accuracy refinement
+- Adds a server-side integration with the public US Naval Observatory astronomical API.
+- Uses USNO local-date rise/set calculations for moonrise and moonset, including lunar apparent radius, horizontal parallax and standard atmospheric refraction conventions.
+- Displays lunar phase and illuminated fraction at local noon, with the timestamp basis made explicit.
+- Uses USNO primary phase event timestamps for the upcoming lunar calendar.
+- Keeps clearly labelled approximate calculations as a fallback when the USNO service is unavailable.
+- Preserves existing sunrise/sunset, weather providers, GRIB2 adapters and dashboard layout.

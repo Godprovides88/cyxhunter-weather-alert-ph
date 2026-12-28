@@ -175,6 +175,46 @@ app.get('/api/diagnostics/ecmwf',async(_req,res)=>{
   res.status(200).json({ok:allOk,appVersion:APP_VERSION,diagnostic:'ECMWF native-library and Python import checks',runtime:'docker',pythonProbes:results,nativeLibrary:{path:'/usr/lib/x86_64-linux-gnu/libeccodes.so.0',linker},note:'Each import runs in an isolated process. A nonzero exit code or signal identifies a process-level failure.'});
 });
 
+// US Naval Observatory public API: location-specific rise/set and noon illumination,
+// plus authoritative instants for the four primary lunar phases.
+app.get('/api/astronomy',async(req,res)=>{
+  try{
+    const lat=Number(req.query.lat),lon=Number(req.query.lon),date=String(req.query.date||'');
+    if(!validCoords(lat,lon)||!/^\d{4}-\d{2}-\d{2}$/.test(date))return res.status(400).json({ok:false,error:'Valid latitude, longitude and YYYY-MM-DD date are required.'});
+    const [y,m,d]=date.split('-').map(Number);
+    const check=new Date(Date.UTC(y,m-1,d));
+    if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d)return res.status(400).json({ok:false,error:'Invalid calendar date.'});
+    const coords=`${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    const dayUrl=new URL('https://aa.usno.navy.mil/api/rstt/oneday');
+    dayUrl.search=new URLSearchParams({date:`${y}-${m}-${d}`,coords,tz:'8'});
+    const phaseUrl=new URL('https://aa.usno.navy.mil/api/moon/phases/date');
+    phaseUrl.search=new URLSearchParams({date:`${y}-${m}-${d}`,nump:'4'});
+    const headers={'User-Agent':USER_AGENT,'Accept':'application/json'};
+    const [dayResponse,phaseResponse]=await Promise.all([
+      fetch(dayUrl,{headers,signal:AbortSignal.timeout(12000)}),
+      fetch(phaseUrl,{headers,signal:AbortSignal.timeout(12000)})
+    ]);
+    if(!dayResponse.ok||!phaseResponse.ok)throw new Error(`USNO API response: daily ${dayResponse.status}, phases ${phaseResponse.status}`);
+    const [daily,phases]=await Promise.all([dayResponse.json(),phaseResponse.json()]);
+    if(daily.error||phases.error)throw new Error(daily.error||phases.error);
+    const props=daily.properties?.data||daily.properties||{};
+    const moondata=props.moondata||[],sundata=props.sundata||[];
+    const pick=(arr,name)=>arr.find(x=>String(x.phen||'').toLowerCase()===name.toLowerCase())?.time??null;
+    const fraction=Number(props.fracillum);
+    const phaseRows=(phases.phasedata||[]).map(x=>({
+      name:x.phase,date:`${x.year}-${String(x.month).padStart(2,'0')}-${String(x.day).padStart(2,'0')}`,
+      timeUTC:x.time||null
+    })).filter(x=>x.date>=date).slice(0,4);
+    res.json({ok:true,source:'US Naval Observatory',date,timezone:'Asia/Manila',
+      moonrise:pick(moondata,'Rise'),moonset:pick(moondata,'Set'),
+      moonPhase:props.curphase||null,illuminationFraction:Number.isFinite(fraction)?fraction:null,
+      illuminationTimestamp:`${date}T12:00:00+08:00`,
+      sunrise:pick(sundata,'Rise'),sunset:pick(sundata,'Set'),
+      phases:phaseRows,_meta:{retrievedAt:new Date().toISOString(),definition:'USNO rise/set convention including lunar semidiameter, horizontal parallax and standard atmospheric refraction.'}
+    });
+  }catch(e){res.status(502).json({ok:false,error:'Authoritative astronomical data is temporarily unavailable.',detail:e.message});}
+});
+
 app.get('/api/geocode',async(req,res)=>{
   try {
     const q=String(req.query.q||'').trim();
