@@ -337,7 +337,7 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Preserves existing weather dashboard features, model adapters, and data-quality safeguards.
 
 
-## v1.3.6 sunrise, sunset and moon phase
+## v1.3.7 sunrise, sunset and moon phase
 
 - Adds a sky and astronomy panel for the selected forecast location.
 - Displays daily sunrise and sunset in Philippine Standard Time.
@@ -345,3 +345,11 @@ The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid i
 - Requests the provider's daily moon-phase value when available; calculates an approximate lunar phase when it is not returned.
 - Calculates approximate sunrise and sunset from the selected coordinates when the active fallback provider does not supply those fields.
 - Keeps the existing weather providers, model adapters, forecast tables and dashboard layout intact.
+
+
+## v1.3.7 – Astronomical validation and lunar events
+- Added calculated moonrise and moonset for the selected coordinates.
+- Added daylight duration derived from sunrise and sunset.
+- Added an upcoming lunar phase calendar (New Moon, First Quarter, Full Moon and Last Quarter).
+- Expanded astronomy cards while preserving the existing weather dashboard and forecast pipeline.
+- Lunar rise/set values are calculated estimates; local terrain and atmospheric refraction may affect observed times.

@@ -76,6 +76,32 @@ function moonInfo(dateStr,provided){
   const index=Math.floor((phase*8+0.5)%8);const icons=['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'];
   return {phase,name:names[index],icon:icons[index],illumination};
 }
+
+// Lightweight lunar ephemeris: geocentric lunar coordinates with local horizon crossing search.
+const RAD=Math.PI/180, DAY=86400000, SYNODIC=29.530588853, NEW_MOON_EPOCH=Date.UTC(2000,0,6,18,14);
+function lunarPhaseAt(date){return (((date.getTime()-NEW_MOON_EPOCH)/DAY%SYNODIC)+SYNODIC)%SYNODIC/SYNODIC;}
+function moonAlt(date,lat,lon){
+  const days=(date.getTime()-Date.UTC(2000,0,1,12))/DAY;
+  const L=(218.316+13.176396*days)*RAD,M=(134.963+13.064993*days)*RAD,F=(93.272+13.229350*days)*RAD,e=23.4397*RAD;
+  const l=L+6.289*RAD*Math.sin(M),b=5.128*RAD*Math.sin(F);
+  const ra=Math.atan2(Math.sin(l)*Math.cos(e)-Math.tan(b)*Math.sin(e),Math.cos(l));
+  const dec=Math.asin(Math.sin(b)*Math.cos(e)+Math.cos(b)*Math.sin(e)*Math.sin(l));
+  const jd=date.getTime()/DAY+2440587.5,T=(jd-2451545)/36525;
+  let gmst=280.46061837+360.98564736629*(jd-2451545)+0.000387933*T*T-T*T*T/38710000;gmst=((gmst%360)+360)%360;
+  const H=((gmst+lon)*RAD-ra+Math.PI*3)%(2*Math.PI)-Math.PI;
+  return Math.asin(Math.sin(lat*RAD)*Math.sin(dec)+Math.cos(lat*RAD)*Math.cos(dec)*Math.cos(H))/RAD;
+}
+function moonRiseSet(dateStr,lat,lon){
+  const start=new Date(`${dateStr}T00:00:00+08:00`),end=new Date(start.getTime()+DAY),step=5*60000;let prevT=start,prev=moonAlt(start,lat,lon)-0.125,rise=null,set=null;
+  for(let t=start.getTime()+step;t<=end.getTime();t+=step){const curT=new Date(t),cur=moonAlt(curT,lat,lon)-0.125;if((prev<=0&&cur>0)||(prev>=0&&cur<0)){let lo=prevT.getTime(),hi=t;for(let i=0;i<18;i++){const mid=(lo+hi)/2,v=moonAlt(new Date(mid),lat,lon)-0.125;if((prev<=0&&v>0)||(prev>=0&&v<0))hi=mid;else lo=mid;}const event=new Date((lo+hi)/2);if(cur>prev&&!rise)rise=event;else if(cur<prev&&!set)set=event;}prev=cur;prevT=curT;}return {rise,set};
+}
+function fmtLocalTime(d){return d?new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hour12:true}).format(d):'No horizon crossing';}
+function nextLunarEvents(){
+ const labels=[['New Moon',0,'🌑'],['First Quarter',.25,'🌓'],['Full Moon',.5,'🌕'],['Last Quarter',.75,'🌗']],now=new Date(),out=[];
+ for(let h=0;h<36*24&&out.length<4;h++){const d=new Date(now.getTime()+h*3600000),p=lunarPhaseAt(d);for(const [name,target,icon] of labels){const prev=lunarPhaseAt(new Date(d.getTime()-3600000));if(Math.abs(((p-target+.5+1)%1)-.5)<(1/SYNODIC/24*1.2)&&Math.abs(((prev-target+.5+1)%1)-.5)>(1/SYNODIC/24*1.2)){out.push({name,icon,date:d});}}}
+ return out;
+}
+
 function renderSky(day){
   const date=(day.time||[])[0]||new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const suppliedRise=day.sunrise?.[0],suppliedSet=day.sunset?.[0];
@@ -87,7 +113,10 @@ function renderSky(day){
   const dateText=new Date(`${date}T12:00:00`).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});
   $('sunriseDate').textContent=dateText;$('sunsetDate').textContent=dateText;
   const moon=moonInfo(date,day.moon_phase?.[0]);$('moonVisual').textContent=moon.icon;$('moonPhaseName').textContent=moon.name;$('moonIllumination').textContent=`${Math.round(moon.illumination*100)}% illuminated`;
-  $('skyNote').textContent=`Astronomical information for ${dateText} at ${state.place}. Sunrise/sunset ${suppliedRise&&suppliedSet?'from forecast provider':'calculated from location coordinates'}; moon phase ${Number.isFinite(Number(day.moon_phase?.[0]))?'from forecast provider':'calculated from the lunar cycle'}. Times shown in Philippine Standard Time.`;
+  const lunar=moonRiseSet(date,state.lat,state.lon);$('moonriseTime').textContent=fmtLocalTime(lunar.rise);$('moonsetTime').textContent=fmtLocalTime(lunar.set);$('moonriseDate').textContent=dateText+' · PST';$('moonsetDate').textContent=dateText+' · PST';
+  if(rise&&set&&!Number.isNaN(rise.getTime())&&!Number.isNaN(set.getTime())){let mins=Math.round((set-rise)/60000);if(mins<0)mins+=1440;$('daylightDuration').textContent=`${Math.floor(mins/60)} h ${mins%60} m`;}else $('daylightDuration').textContent='Unavailable';
+  const events=nextLunarEvents();$('lunarEvents').innerHTML=events.length?events.map(x=>`<div class="lunar-event"><span class="phase-icon">${x.icon}</span><b>${x.name}</b><small>${new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(x.date)}</small></div>`).join(''):'<span>Upcoming phase dates unavailable.</span>';
+  $('skyNote').textContent=`Astronomical estimates for ${dateText} at ${state.place}. Sunrise/sunset ${suppliedRise&&suppliedSet?'from forecast provider':'calculated from coordinates'}; moon phase calculated from the lunar cycle. Moonrise/moonset are estimated using lunar position and a local horizon search; local terrain and atmospheric refraction can shift observed times. All times shown in Philippine Standard Time.`;
 }
 function renderWeather(d){const c=d.current||{},day=d.daily||{};renderSky(day);const t=day.time||[],p=day.precipitation_sum||[],max=day.temperature_2m_max||[],min=day.temperature_2m_min||[],feel=day.apparent_temperature_max||[];const rain24=sum(p,1),rain72=sum(p,3),rain7=sum(p,7),rain15=sum(p,15);const hi=estimateHeatIndexC(c.temperature_2m,c.relative_humidity_2m);$('heatIndex').textContent=hi===null?(Number(c.temperature_2m)<26.7?'Not applicable':'Unavailable'):fmt(hi,1)+'°C';$('forecastCoverage').textContent=`${t.length}-day forecast available · ${d._meta?.provider||'Weather provider'}${d._meta?.fallback?' backup':''}${d._meta?.stale?' · cached/stale':''}`;$('tempChartTitle').textContent=`${t.length}-day temperature trend`;$('currentTemp').textContent=fmt(c.temperature_2m);$('feelsLike').textContent=fmt(c.apparent_temperature)+'°C';$('humidity').textContent=fmt(c.relative_humidity_2m)+'%';$('wind').textContent=fmt(c.wind_speed_10m)+' km/h';$('rainNow').textContent=fmt(c.precipitation,1)+' mm';$('weatherIcon').textContent=weatherIcon(c.weather_code);$('currentCondition').textContent=weatherText(c.weather_code);$('currentDate').textContent=new Date(c.time||Date.now()).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});$('todayMax').textContent=fmt(max[0])+'°';$('todayMin').textContent=fmt(min[0])+'°';$('todayFeels').textContent=fmt(feel[0])+'°C';$('rainChance').textContent=fmt((day.precipitation_probability_max||[])[0])+'%';$('et0').textContent=fmt((day.et0_fao_evapotranspiration||[])[0],1)+' mm';$('rain24').textContent=fmt(rain24,1)+' mm';$('rain72').textContent=fmt(rain72,1)+' mm';$('rain7').textContent=fmt(rain7,1);$('rain15').textContent=fmt(rain15,1)+' mm';$('rainProgress').style.width=Math.min(100,rain7/200*100)+'%';renderAccum(p);renderRainChart(t,p);renderTempChart(t,max,min);if(state.marker)state.marker.bindPopup(`<b>${state.place}</b><br>${fmt(c.temperature_2m)}°C · ${weatherText(c.weather_code)}<br>7-day rainfall: ${fmt(rain7,1)} mm`);}
 function renderAccum(p){const labels=[['24 hours',1],['72 hours',3],['5 days',5],['7 days',7],['10 days',10],['15 days',15]];const values=labels.map(([label,n])=>({label,n,value:p.length>=n?sum(p,n):null}));const max=Math.max(1,...values.map(x=>x.value??0));$('accumRows').innerHTML=values.map(({label,value})=>`<div class="accum-item"><span>${label}</span><div class="bar-track"><i style="width:${value===null?0:Math.max(0,value/max*100)}%"></i></div><b>${value===null?'Unavailable':fmt(value,1)+' mm'}</b></div>`).join('')}
