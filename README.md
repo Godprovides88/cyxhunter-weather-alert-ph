@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.2.7
+# CYXHUNTER WEATHER ALERT PH — v1.2.8
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -250,3 +250,14 @@ Run `python3 scripts/test_grib_aggregation.py` and `node --check server.js` befo
 - NOAA now distinguishes complete downloads with no supported decoded daily fields from an actual incomplete download.
 - Adapter process failures report exit code and signal when available.
 - Existing model sources and conservative consensus threshold are unchanged.
+
+
+## v1.2.8 — ECMWF native-library diagnostics
+
+- Adds `/api/diagnostics/ecmwf`, which runs Python, ecCodes, ecmwflibs and ECMWF Open Data imports in separate processes.
+- Reports Python architecture, module import results, linker dependencies, process exit codes and signals without exposing environment secrets.
+- Enables Python faulthandler for native-extension crash tracebacks in adapter stderr.
+- Adds adapter process exit-code, signal, killed and timeout details to consensus errors.
+- Preserves the existing NOAA GFS retrieval and aggregation logic; DWD and JMA remain disabled.
+
+After deployment, open `/api/diagnostics/ecmwf` before running the full consensus request.

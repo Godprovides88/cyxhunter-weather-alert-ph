@@ -17,7 +17,11 @@ import urllib.parse
 import urllib.request
 import warnings
 import importlib
+import faulthandler
 from pathlib import Path
+
+# Emit Python fatal-error tracebacks to stderr if a native extension crashes.
+faulthandler.enable(file=sys.stderr, all_threads=True)
 
 # ecCodes is loaded lazily inside the guarded adapter flow. Importing it at
 # module startup could terminate Python before main() emitted its JSON error.
@@ -372,4 +376,5 @@ if __name__ == '__main__':
         # Also serialize SystemExit-style failures. Native process signals (for
         # example SIGSEGV) are reported by the Node parent with exit code/signal.
         print(json.dumps({'ok': False, 'error': f'{type(exc).__name__}: {exc}'}, allow_nan=False), flush=True)
+        print(f'[adapter-error] {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
         # stdout is reserved for exactly one JSON response; diagnostics go to stderr.

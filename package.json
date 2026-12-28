@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.2.7",
-  "description": "Philippine weather dashboard with direct ECMWF and NOAA GRIB2 acquisition, GRIB metadata extraction fix and process diagnostics",
+  "version": "1.2.8",
+  "description": "Philippine weather dashboard with direct ECMWF and NOAA GRIB2 acquisition, isolated ECMWF native-library diagnostics and adapter process reporting",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

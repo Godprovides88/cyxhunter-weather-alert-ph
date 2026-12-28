@@ -151,6 +151,30 @@ app.get('/api/decoder-health',async(_req,res)=>{
   catch(e){res.status(503).json({ok:false,decoder:'ecCodes',error:e.message});}
 });
 
+// Run each native-library import in its own Python process so a segmentation
+// fault in one optional module cannot prevent the remaining checks.
+app.get('/api/diagnostics/ecmwf',async(_req,res)=>{
+  const env={...process.env,PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1',TQDM_DISABLE:'1'};
+  const probes=[
+    {name:'python_runtime',code:"import sys,platform; print('python='+sys.version.split()[0]); print('executable='+sys.executable); print('machine='+platform.machine())"},
+    {name:'eccodes_module',code:"import eccodes; print('module='+str(eccodes.__file__)); print('version='+str(eccodes.codes_get_api_version()))"},
+    {name:'ecmwflibs_module',code:"import ecmwflibs; print('module='+str(ecmwflibs.__file__))"},
+    {name:'ecmwf_opendata_client',code:"from ecmwf.opendata import Client; print('client_import=ok'); print('client='+str(Client))"},
+    {name:'grib_sample_api',code:"import eccodes; print('new_from_file='+str(callable(eccodes.codes_grib_new_from_file))); print('get_array='+str(callable(eccodes.codes_get_array)))"}
+  ];
+  const results=[];
+  for(const probe of probes){
+    try{const out=await execFileAsync('/usr/bin/python3',['-X','faulthandler','-c',probe.code],{timeout:20000,maxBuffer:256*1024,env});
+      results.push({name:probe.name,ok:true,exitCode:0,signal:null,stdout:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()});
+    }catch(e){results.push({name:probe.name,ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,stdout:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()});}
+  }
+  let linker={ok:false,output:'ldd unavailable'};
+  try{const out=await execFileAsync('ldd',['/usr/lib/x86_64-linux-gnu/libeccodes.so.0'],{timeout:10000,maxBuffer:256*1024,env});linker={ok:true,output:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()};}
+  catch(e){linker={ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,output:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()};}
+  const allOk=results.every(x=>x.ok)&&linker.ok&&!/not found/i.test(linker.output);
+  res.status(200).json({ok:allOk,appVersion:APP_VERSION,diagnostic:'ECMWF native-library and Python import checks',runtime:'docker',pythonProbes:results,nativeLibrary:{path:'/usr/lib/x86_64-linux-gnu/libeccodes.so.0',linker},note:'Each import runs in an isolated process. A nonzero exit code or signal identifies a process-level failure.'});
+});
+
 app.get('/api/geocode',async(req,res)=>{
   try {
     const q=String(req.query.q||'').trim();
@@ -273,6 +297,8 @@ async function runGribAdapter(model, lat, lon) {
     ],{timeout:360000,maxBuffer:4*1024*1024,env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1'}}));
   } catch(error) {
     stdout=error.stdout||''; stderr=error.stderr||error.message||'';
+    const processDetail={exitCode:Number.isInteger(error.code)?error.code:null,signal:error.signal||null,killed:Boolean(error.killed),timedOut:Boolean(error.killed&&error.signal==='SIGTERM')};
+    stderr=[String(stderr),`[adapter-process] ${JSON.stringify(processDetail)}`].filter(Boolean).join('\n');
   }
   const lines=String(stdout).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   let data=null;
