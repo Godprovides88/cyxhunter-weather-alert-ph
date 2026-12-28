@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.2.9
+# CYXHUNTER WEATHER ALERT PH — v1.3.4
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -313,3 +313,17 @@ Offline validation: `npm test` runs synthetic precipitation overlap/de-accumulat
 - Add a bounded frontend request timeout and clearer loading, timeout, and refresh-button states for the model comparison section.
 - Preserve single-model rendering, multi-model consensus calculations, QA safeguards, dashboard layout, and the primary Open-Meteo → MET Norway forecast path.
 - DWD and JMA remain disabled. Windy remains excluded.
+
+
+## v1.3.4 — DWD ICON Global integration
+
+- Adds a direct adapter for the official DWD Open Data v1 ICON Global GRIB2 tree.
+- Discovers the newest common published run for T_2M, TOT_PREC, U_10M and V_10M.
+- Retrieves matching forecast steps and samples the native unstructured ICON grid using ecCodes latitude/longitude arrays and nearest-cell selection.
+- Normalizes DWD parameter aliases into the existing daily aggregation and consensus pipeline.
+- DWD acquisition is bounded by a configurable `DWD_ADAPTER_TIMEOUT_MS` (default 300 seconds).
+- DWD ICON Global is now enabled for live validation; it is only counted when GRIB files are successfully downloaded and decoded.
+- JMA GSM remains disabled. NOAA GFS and ECMWF adapters are preserved.
+- DWD Open Data: identify Deutscher Wetterdienst (DWD) as the source and comply with the current terms linked from https://opendata.dwd.de/README.txt.
+
+The DWD v1 tree uses the native triangular grid. No European-only ICON-EU grid is used for Philippine locations. Daily extrema and precipitation remain subject to the same sampling and quality checks as the other direct adapters.

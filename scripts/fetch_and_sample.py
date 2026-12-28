@@ -15,10 +15,12 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import re
 import urllib.request
 import warnings
 import importlib
 import faulthandler
+from html.parser import HTMLParser
 from pathlib import Path
 
 # Emit Python fatal-error tracebacks to stderr if a native extension crashes.
@@ -177,7 +179,7 @@ def aggregate(fields):
         level = field.get('level')
         if name in ('2t', 't2m') and is_level(field, 2):
             bucket['temps'].append(normalize_temperature(field))
-        elif name in ('tp', 'apcp', 'prate'):
+        elif name in ('tp', 'apcp', 'prate', 'tot_prec'):
             precip = normalize_precipitation(field)
             start_step, end_step = field.get('startStep'), field.get('endStep')
             step_type = str(field.get('stepType') or '').lower()
@@ -415,6 +417,116 @@ def noaa(lat, lon, tmp):
     raise RuntimeError('NOAA NOMADS GFS acquisition failed: ' + detail)
 
 
+
+DWD_ROOT = 'https://opendata.dwd.de/weather/nwp/v1/m/icon'
+
+class Hrefs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = []
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == 'a':
+            href = dict(attrs).get('href')
+            if href:
+                self.values.append(href)
+
+def dwd_listing(url):
+    req = urllib.request.Request(url, headers={'User-Agent': UA})
+    with urllib.request.urlopen(req, timeout=25) as response:
+        html = response.read(2_000_000).decode('utf-8', 'replace')
+    parser = Hrefs()
+    parser.feed(html)
+    return parser.values
+
+def dwd_run_dirs(param):
+    url = f'{DWD_ROOT}/p/{param}/r/'
+    hrefs = dwd_listing(url)
+    runs = []
+    for href in hrefs:
+        href_decoded = urllib.parse.unquote(href)
+        match = re.fullmatch(r'(20\d{2}-\d{2}-\d{2}T\d{2}:00)/?', href_decoded)
+        if match:
+            runs.append(match.group(1))
+    return sorted(set(runs), reverse=True)
+
+def dwd_steps(param, run):
+    run_token = urllib.parse.quote(run, safe='-T')
+    url = f'{DWD_ROOT}/p/{param}/r/{run_token}/s/'
+    hrefs = dwd_listing(url)
+    steps = {}
+    for href in hrefs:
+        match = re.fullmatch(r'PT(\d{3})H(\d{2})M\.grib2', href)
+        if match:
+            hour = int(match.group(1)) + int(match.group(2)) / 60
+            if hour.is_integer():
+                steps[int(hour)] = url + href
+    return steps
+
+def dwd(lat, lon, tmp):
+    started = time.time()
+    params = {'T_2M':'temperature', 'TOT_PREC':'precipitation', 'U_10M':'u_wind', 'V_10M':'v_wind'}
+    run_sets = {p:set(dwd_run_dirs(p)) for p in params}
+    common = set.intersection(*run_sets.values()) if run_sets else set()
+    if not common:
+        raise RuntimeError('DWD ICON Global: no common published forecast cycle found for T_2M, TOT_PREC, U_10M and V_10M.')
+    run = sorted(common, reverse=True)[0]
+    step_maps = {p:dwd_steps(p,run) for p in params}
+    wanted = list(range(6,121,6))
+    common_steps = [h for h in wanted if all(h in step_maps[p] for p in params)]
+    if len(common_steps) < 8:
+        raise RuntimeError(f'DWD ICON Global: only {len(common_steps)} common six-hour forecast steps are currently published for run {run}.')
+    jobs = [(p,h,step_maps[p][h]) for p in params for h in common_steps]
+    fields, failures, byte_total = [], [], 0
+    def fetch_one(job):
+        param,hour,url = job
+        target = Path(tmp) / f'dwd_{param}_{hour:03d}.grib2'
+        size = http_grib(url,target,timeout=55)
+        decoded = decode(str(target),lat,lon)
+        if not decoded:
+            raise RuntimeError(f'{param} +{hour}h returned no decodable GRIB field.')
+        return param,hour,size,decoded
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {pool.submit(fetch_one,job):job for job in jobs}
+        for future in concurrent.futures.as_completed(futures):
+            job = futures[future]
+            try:
+                param,hour,size,decoded = future.result()
+                byte_total += size
+                for field in decoded:
+                    # DWD v1 parameter directory is authoritative; normalize
+                    # local parameter aliases to the common aggregation names.
+                    if param == 'T_2M':
+                        field['shortName'] = '2t'
+                        field['level'] = 2
+                    elif param == 'TOT_PREC':
+                        field['shortName'] = 'tot_prec'
+                    elif param == 'U_10M':
+                        field['shortName'] = '10u'
+                        field['level'] = 10
+                    elif param == 'V_10M':
+                        field['shortName'] = '10v'
+                        field['level'] = 10
+                    fields.append(field)
+            except Exception as exc:
+                failures.append(f'{job[0]} +{job[1]}h: {exc}')
+    daily = aggregate(fields)
+    if not daily:
+        detail = '; '.join(failures[:4])
+        raise RuntimeError('DWD ICON Global files were retrieved but no valid daily point forecast could be formed.' + (f' {detail}' if detail else ''))
+    return {
+        'run': run.replace('T',' ') + 'Z',
+        'daily': daily,
+        'fieldCount': len(fields),
+        'downloadedForecastFiles': len(jobs)-len(failures),
+        'requestedForecastFiles': len(jobs),
+        'missingForecastHours': sorted({int(re.search(r'\+(\d+)h',x).group(1)) for x in failures if re.search(r'\+(\d+)h',x)}),
+        'coverageComplete': not failures and len(common_steps)==len(wanted),
+        'samplingIntervalHours': 6,
+        'downloadBytes': byte_total,
+        'totalAcquisitionSeconds': round(time.time()-started,2),
+        'sourceGrid': 'DWD ICON Global native unstructured triangular grid; nearest grid-cell sampling'
+    }
+
 def main():
     if len(sys.argv) != 4:
         raise RuntimeError('usage: fetch_and_sample.py MODEL LAT LON')
@@ -426,6 +538,8 @@ def main():
             result = ecmwf(lat, lon, tmp)
         elif model == 'noaa_gfs':
             result = noaa(lat, lon, tmp)
+        elif model == 'dwd_icon':
+            result = dwd(lat, lon, tmp)
         else:
             raise RuntimeError('This model adapter is not enabled.')
         if not result['daily']:
@@ -438,6 +552,7 @@ def main():
             'requestedForecastFiles': result.get('requestedForecastFiles'),
             'missingForecastHours': result.get('missingForecastHours'),
             'coverageComplete': result.get('coverageComplete'),
+            'sourceGrid': result.get('sourceGrid'),
             'downloadBytes': result.get('downloadBytes'),
             'downloads': result.get('downloads'),
             'downloadTimingsSeconds': result.get('downloadTimingsSeconds'),
