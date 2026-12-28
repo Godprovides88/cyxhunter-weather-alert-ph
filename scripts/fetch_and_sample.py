@@ -13,6 +13,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 import warnings
@@ -165,13 +166,11 @@ def aggregate(fields):
     buckets = {}
     valid_fields = [f for f in fields if f.get('value') is not None and local_date(f)]
     valid_fields.sort(key=lambda f: (int(f.get('endStep') or 0), valid_datetime(f) or dt.datetime.min.replace(tzinfo=UTC)))
+    precipitation_fields = []
 
-    # De-accumulate precipitation when the GRIB message represents a cumulative
-    # total from step zero. Interval accumulations (startStep > 0) are summed as-is.
-    previous_cumulative = None
     for field in valid_fields:
         date = local_date(field)
-        bucket = buckets.setdefault(date, {'temps': [], 'precip': [], 'precipSignatures': {}, 'u': {}, 'v': {}, 'fieldCount': 0})
+        bucket = buckets.setdefault(date, {'temps': [], 'precip': [], 'precipSignatures': {}, 'precipModes': {}, 'u': {}, 'v': {}, 'fieldCount': 0})
         bucket['fieldCount'] += 1
         name = str(field.get('shortName') or '').lower()
         value = field['value']
@@ -180,26 +179,12 @@ def aggregate(fields):
             bucket['temps'].append(normalize_temperature(field))
         elif name in ('tp', 'apcp', 'prate'):
             precip = normalize_precipitation(field)
-            start = field.get('startStep')
-            end = field.get('endStep')
+            start_step, end_step = field.get('startStep'), field.get('endStep')
             step_type = str(field.get('stepType') or '').lower()
             signature = '|'.join(str(field.get(k) if field.get(k) is not None else 'na') for k in ('shortName','units','stepType','startStep','endStep','stepRange'))
             bucket['precipSignatures'][signature] = bucket['precipSignatures'].get(signature, 0) + 1
-            if step_type == 'accum' and start is not None and end is not None and int(start) == 0:
-                if previous_cumulative is None:
-                    increment = precip
-                else:
-                    increment = precip - previous_cumulative
-                previous_cumulative = precip
-                # Negative increments indicate a reset/new cycle; use the current
-                # accumulation rather than emitting a physically impossible value.
-                if increment < -1e-6:
-                    increment = precip
-            else:
-                increment = precip
-                previous_cumulative = None
-            if increment >= 0:
-                bucket['precip'].append(increment)
+            if step_type == 'accum' and start_step is not None and end_step is not None:
+                precipitation_fields.append((field, precip, int(start_step), int(end_step)))
         elif name in ('10u', 'u10', 'ugrd') and (level is None or int(level) == 10):
             stamp = valid_datetime(field)
             key = stamp.isoformat() if stamp else str(field.get('validityDate')) + str(field.get('validityTime'))
@@ -208,6 +193,45 @@ def aggregate(fields):
             stamp = valid_datetime(field)
             key = stamp.isoformat() if stamp else str(field.get('validityDate')) + str(field.get('validityTime'))
             bucket['v'][key] = value
+
+    # NOAA may publish both cumulative-from-cycle-start totals (0..N hours)
+    # and rolling six-hour interval totals (N-6..N) for the same valid time.
+    # Never add both representations. Prefer the exact six-hour interval; use
+    # a de-accumulated cumulative value only when that interval is absent.
+    by_end = {}
+    for field, amount, start_step, end_step in precipitation_fields:
+        by_end.setdefault(end_step, []).append((field, amount, start_step, end_step))
+
+    previous_cumulative = None
+    selected_precip = []
+    for end_step in sorted(by_end):
+        candidates = by_end[end_step]
+        interval = [x for x in candidates if x[2] > 0 and x[3] - x[2] == 6]
+        cumulative = [x for x in candidates if x[2] == 0]
+        chosen = None
+        if interval:
+            chosen = sorted(interval, key=lambda x: (str(x[0].get('shortName')), str(x[0].get('units'))))[0]
+        elif cumulative:
+            current = sorted(cumulative, key=lambda x: (str(x[0].get('shortName')), str(x[0].get('units'))))[0]
+            increment = current[1] if previous_cumulative is None else current[1] - previous_cumulative
+            previous_cumulative = current[1]
+            if increment < -1e-6:
+                increment = current[1]
+            chosen = (current[0], increment, current[2], current[3])
+        if chosen:
+            field, amount, _, _ = chosen
+            selected_precip.append((local_date(field), amount, 'interval' if chosen[2] > 0 else 'cumulative_deaccumulated'))
+        # Keep the cumulative baseline current even when an interval was preferred.
+        if cumulative:
+            previous_cumulative = sorted(cumulative, key=lambda x: (str(x[0].get('shortName')), str(x[0].get('units'))))[0][1]
+
+    for date, amount, mode in selected_precip:
+        if date not in buckets:
+            buckets[date] = {'temps': [], 'precip': [], 'precipSignatures': {}, 'precipModes': {}, 'u': {}, 'v': {}, 'fieldCount': 0}
+        bucket = buckets[date]
+        if amount >= 0:
+            bucket['precip'].append(amount)
+            bucket['precipModes'][mode] = bucket['precipModes'].get(mode, 0) + 1
 
     daily = []
     for date, bucket in sorted(buckets.items()):
@@ -224,6 +248,7 @@ def aggregate(fields):
             'precipitation_metadata_signatures': [
                 {'signature': key, 'count': count} for key, count in sorted(bucket['precipSignatures'].items())
             ],
+            'precipitation_selected_modes': bucket['precipModes'],
             'wind_sample_count': len(paired_wind),
             'sampling_interval_hours': 6,
         }
@@ -256,7 +281,8 @@ def ecmwf(lat, lon, tmp):
         log_path = Path(tmp) / f"ecmwf-{group_name}.log"
         started = dt.datetime.now(UTC)
         last_error = None
-        for attempt in range(1, 3):
+        max_attempts = max(2, min(3, int(os.environ.get('ECMWF_DOWNLOAD_ATTEMPTS', '3'))))
+        for attempt in range(1, max_attempts + 1):
             try:
                 # Keep client/progress messages out of stdout; capture them for
                 # bounded diagnostics if the request fails.
@@ -283,17 +309,20 @@ def ecmwf(lat, lon, tmp):
                 break
             except Exception as exc:
                 last_error = exc
-                if attempt < 2:
-                    time.sleep(2)
+                if attempt < max_attempts:
+                    # Respect upstream throttling; do not immediately reconnect.
+                    time.sleep(15 * attempt)
         elapsed = (dt.datetime.now(UTC) - started).total_seconds()
         timings[group_name] = round(elapsed, 2)
         if last_error is not None:
             log_tail = ""
             if log_path.exists():
                 log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:]
+            error_text = str(last_error)
+            throttle_note = ' Upstream connection-limit/throttling response detected; retries used progressive backoff.' if 'simultaneous connections' in error_text.lower() or 'connection limit' in error_text.lower() else ''
             raise RuntimeError(
-                f"ECMWF {group_name} request failed after 2 attempts ({elapsed:.1f}s): "
-                f"{type(last_error).__name__}: {last_error}" +
+                f"ECMWF {group_name} request failed after {max_attempts} attempts ({elapsed:.1f}s): "
+                f"{type(last_error).__name__}: {last_error}.{throttle_note}" +
                 ((" | client log: " + log_tail) if log_tail else "")
             ) from last_error
 

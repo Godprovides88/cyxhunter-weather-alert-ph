@@ -52,7 +52,26 @@ def run():
     assert daily[0]['wind_sample_count'] == 2
     assert daily[0]['precipitation_metadata_signatures']
     assert daily[0]['precipitation_metadata_signatures'][0]['signature'].startswith('apcp|kg m-2|accum|')
-    print('PASS: temperature conversion/extrema, precipitation de-accumulation and metadata audit, Manila date grouping, and paired U/V wind vector.')
+
+    # Mixed NOAA-style cumulative + rolling six-hour fields must not be added
+    # together. Duplicate first-step cumulative messages are deduplicated too.
+    mixed = [
+        field('apcp', 1.0, 600, units='kg m-2', start=0, end=6, step_type='accum'),
+        field('apcp', 1.0, 600, units='kg m-2', start=0, end=6, step_type='accum'),
+        field('apcp', 3.0, 1200, units='kg m-2', start=0, end=12, step_type='accum'),
+        field('apcp', 2.0, 1200, units='kg m-2', start=6, end=12, step_type='accum'),
+        field('apcp', 5.0, 1800, units='kg m-2', start=0, end=18, step_type='accum'),
+        field('apcp', 2.0, 1800, units='kg m-2', start=12, end=18, step_type='accum'),
+    ]
+    mixed_daily = module.aggregate(mixed)
+    assert sum(row['precipitation_sum'] or 0 for row in mixed_daily) == 5.0, mixed_daily
+    assert sum(row['precipitation_interval_count'] for row in mixed_daily) == 3, mixed_daily
+    selected_modes = {}
+    for row in mixed_daily:
+        for mode, count in row['precipitation_selected_modes'].items():
+            selected_modes[mode] = selected_modes.get(mode, 0) + count
+    assert selected_modes == {'cumulative_deaccumulated': 1, 'interval': 2}, mixed_daily
+    print('PASS: temperature conversion/extrema, cumulative de-accumulation, overlapping interval/cumulative deduplication, metadata audit, Manila date grouping, and paired U/V wind vector.')
 
 
 if __name__ == '__main__':

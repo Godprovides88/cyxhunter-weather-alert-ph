@@ -282,3 +282,18 @@ After deployment, open `/api/diagnostics/ecmwf` before running the full consensu
 - Keeps the primary Open-Meteo → MET Norway dashboard unchanged; DWD/JMA remain disabled; Windy is excluded.
 
 Quality thresholds are screening rules, not calibrated probabilities or a guarantee of forecast accuracy. Review the `quality.precipitationSampling` signatures before accepting rainfall consensus.
+
+
+## v1.3.1 — Precipitation Aggregation and Readiness QA
+
+- Selects one precipitation accumulation representation per forecast end step.
+- Prefers a matching six-hour interval accumulation over an overlapping cumulative-from-cycle-start total.
+- De-accumulates cumulative totals only when a six-hour interval value is not available.
+- Deduplicates duplicate records for the same forecast end step.
+- Exposes selected precipitation modes in the consensus QA diagnostics.
+- Distinguishes insufficient model data from a finding of no major disagreement.
+- Marks incomplete daily temperature/wind sampling and blocks production readiness while incomplete days remain.
+- Retries ECMWF Open Data requests sequentially with progressive 15/30-second backoff; connection-limit responses are identified in diagnostics.
+- Keeps NOAA GFS, ECMWF IFS, the existing primary dashboard, and the separate test deployment workflow. DWD/JMA remain disabled; Windy is excluded.
+
+Offline validation: `npm test` runs synthetic precipitation overlap/de-accumulation tests and consensus quality tests. A Docker image build and live ECMWF/NOAA source retrieval must still be validated on the test Render service.

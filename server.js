@@ -386,22 +386,26 @@ function assessConsensusQuality(models, daily) {
   const rainSampling=[];
   for(const model of models.filter(m=>m.status==='available')) {
     for(const d of model.daily||[]) {
-      rainSampling.push({model:model.name,date:d.date,intervalCount:Number(d.precipitation_interval_count)||0,metadataSignatures:d.precipitation_metadata_signatures||[]});
+      rainSampling.push({model:model.name,date:d.date,intervalCount:Number(d.precipitation_interval_count)||0,selectedModes:d.precipitation_selected_modes||{},metadataSignatures:d.precipitation_metadata_signatures||[]});
     }
   }
   const precipitationReview=flags.some(f=>f.variable==='precipitation_sum'&&f.severity==='review');
   const multiModel= daily.some(d=>Object.values(d).some(v=>v&&typeof v==='object'&&v.count>=2));
-  const qualityStatus=precipitationReview?'review_required':flags.length?'watch':'no_major_disagreement_detected';
+  const insufficientModelData=!multiModel;
+  const hasIncompleteDays=incompleteDays.length>0;
+  const qualityStatus=insufficientModelData?'insufficient_model_data':precipitationReview?'review_required':hasIncompleteDays?'incomplete_data':flags.length?'watch':'no_major_disagreement_detected';
   return {
     status:qualityStatus,
-    productionReady:multiModel&&!precipitationReview,
+    productionReady:multiModel&&!precipitationReview&&!hasIncompleteDays,
     flags, perDate, incompleteDays, precipitationSampling:rainSampling,
     thresholds:{temperatureSpreadC:2,precipitationSpreadMm:5,precipitationModelRatio:2,windSpreadKmh:10,windModelRatio:1.75},
     notes:[
       'Quality flags are screening thresholds, not calibrated forecast-error probabilities.',
       'Precipitation metadata signatures and interval counts are exposed for audit; raw model totals are retained and not silently adjusted.',
       'A large rainfall disagreement requires review before the combined rainfall mean is treated as operational guidance.',
-      'Forecast days with fewer than four six-hourly temperature or wind samples are marked incomplete.'
+      'Forecast days with fewer than four six-hourly temperature or wind samples are marked incomplete.',
+      'Insufficient model data is reported separately; it must not be interpreted as model agreement.',
+      'Precipitation aggregation selects one accumulation representation per forecast end step, preferring a six-hour interval over an overlapping cumulative total.'
     ]
   };
 }
@@ -419,8 +423,8 @@ app.get('/api/consensus',async(req,res)=>{
   const quality=assessConsensusQuality(models,consensus.daily);
   const enough=consensus.sharedVariableCount>0;
   const productionReady=enough&&quality.productionReady;
-  const consensusLabel=!enough?(available.length===1?'Single-model forecast; no consensus':'No validated direct model data'):quality.status==='review_required'?'Multi-model consensus · QA review required':quality.status==='watch'?'Multi-model consensus · quality watch':'Multi-model consensus';
-  res.json({location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; source totals are preserved pending metadata review.','DWD remains disabled pending validation of current catalogue, field naming and grid extraction.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. DWD and JMA remain disabled until their current access and reuse terms are verified.'});
+  const consensusLabel=!enough?(available.length===1?'Single-model forecast; no consensus':'No validated direct model data'):quality.status==='review_required'?'Multi-model consensus · QA review required':quality.status==='insufficient_model_data'?'Insufficient model data':quality.status==='incomplete_data'?'Multi-model consensus · incomplete data':quality.status==='watch'?'Multi-model consensus · quality watch':'Multi-model consensus';
+  res.json({location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD remains disabled pending validation of current catalogue, field naming and grid extraction.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. DWD and JMA remain disabled until their current access and reuse terms are verified.'});
 });
 
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));

@@ -21,4 +21,8 @@ if (result.precipitationSampling.length !== 2) throw new Error('Expected per-mod
 models[0].daily[0].temperature_sample_count = 1;
 const incomplete = context.assessConsensusQuality(models,daily);
 if (!incomplete.incompleteDays.some(x => x.model === 'ECMWF IFS')) throw new Error('Expected incomplete forecast-day flag');
-console.log('PASS: rainfall disagreement blocks production readiness; per-model precipitation metadata and incomplete-day flags are emitted.');
+const incompleteOnly = context.assessConsensusQuality(models,[{date:'2026-12-29',temperature_2m_max:{count:2,min:30,max:30.5,spread:0.5}}]);
+if (incompleteOnly.status !== 'incomplete_data' || incompleteOnly.productionReady !== false) throw new Error('Incomplete forecast sampling must block production readiness');
+const unavailable = context.assessConsensusQuality([{name:'NOAA GFS',status:'available',daily:[]}],[]);
+if (unavailable.status !== 'insufficient_model_data' || unavailable.productionReady !== false) throw new Error('Insufficient model data must not be described as no disagreement');
+console.log('PASS: rainfall disagreement, insufficient-model status, incomplete-day readiness gate, and precipitation metadata audit.');
