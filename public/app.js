@@ -63,8 +63,11 @@ async function loadConsensus(){
     $('modelStatusList').innerHTML=d.models.map(m=>`<div class="model-status"><span class="${m.status==='available'?'status-ok':'status-off'}"></span><div><b>${m.name}</b><small>${m.status==='available'?(m.stale?'Stale cached data · ':m.cacheStatus==='fresh_cache'?'Cached · ':'Live · ')+m.family:(m.error||'Unavailable')}</small></div></div>`).join('');
     const rows=d.daily||[];
     $('consensusRows').innerHTML=rows.length?rows.map(r=>`<tr><td><b>${dateLabel(r.date,{weekday:'short',month:'short',day:'numeric'})}</b></td><td>${consensusCell(r.temperature_2m_max,'°')}</td><td>${consensusCell(r.temperature_2m_min,'°')}</td><td>${consensusCell(r.precipitation_sum,'')}</td><td>${consensusCell(r.wind_speed_10m_max,'')}</td></tr>`).join(''):'<tr><td colspan="5">No matching forecast dates were returned by available models.</td></tr>';
+    const quality=d.quality||{};
+    const rainFlags=(quality.flags||[]).filter(x=>x.variable==='precipitation_sum').length;
+    const incomplete=(quality.incompleteDays||[]).length;
     $('consensusNote').textContent=d.summary.availableModels>=2?
-      `Mean and median use only available values for each date and variable. Range shows minimum–maximum model output. ${d.summary.excludedFromConsensus.join(' ')}`:
+      `Mean and median use matching independent model values; range shows minimum–maximum output. QA: ${quality.status||'not reported'}. ${rainFlags?`${rainFlags} rainfall disagreement flag(s): review individual model totals before relying on the rainfall mean. `:''}${incomplete?`${incomplete} incomplete model-day sample(s) are flagged. `:''}Production readiness: ${d.summary.productionReady?'passed current screening':'not yet cleared by quality screening'}.`:
       d.summary.availableModels===1?'Only one model is available: values are shown for reference, but this is not a multi-model consensus.':
       'Direct GRIB2 source adapters are not yet live-validated in this build. The regular dashboard forecast remains separate and operational.';
   }catch(e){

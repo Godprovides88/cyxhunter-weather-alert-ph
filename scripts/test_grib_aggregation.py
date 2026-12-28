@@ -50,7 +50,9 @@ def run():
     assert daily[0]['wind_speed_10m_max'] == 36.0
     assert daily[0]['temperature_sample_count'] == 3
     assert daily[0]['wind_sample_count'] == 2
-    print('PASS: temperature conversion/extrema, precipitation de-accumulation, Manila date grouping, and paired U/V wind vector.')
+    assert daily[0]['precipitation_metadata_signatures']
+    assert daily[0]['precipitation_metadata_signatures'][0]['signature'].startswith('apcp|kg m-2|accum|')
+    print('PASS: temperature conversion/extrema, precipitation de-accumulation and metadata audit, Manila date grouping, and paired U/V wind vector.')
 
 
 if __name__ == '__main__':

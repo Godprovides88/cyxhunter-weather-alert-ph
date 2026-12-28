@@ -171,7 +171,7 @@ def aggregate(fields):
     previous_cumulative = None
     for field in valid_fields:
         date = local_date(field)
-        bucket = buckets.setdefault(date, {'temps': [], 'precip': [], 'u': {}, 'v': {}, 'fieldCount': 0})
+        bucket = buckets.setdefault(date, {'temps': [], 'precip': [], 'precipSignatures': {}, 'u': {}, 'v': {}, 'fieldCount': 0})
         bucket['fieldCount'] += 1
         name = str(field.get('shortName') or '').lower()
         value = field['value']
@@ -183,6 +183,8 @@ def aggregate(fields):
             start = field.get('startStep')
             end = field.get('endStep')
             step_type = str(field.get('stepType') or '').lower()
+            signature = '|'.join(str(field.get(k) if field.get(k) is not None else 'na') for k in ('shortName','units','stepType','startStep','endStep','stepRange'))
+            bucket['precipSignatures'][signature] = bucket['precipSignatures'].get(signature, 0) + 1
             if step_type == 'accum' and start is not None and end is not None and int(start) == 0:
                 if previous_cumulative is None:
                     increment = precip
@@ -219,6 +221,9 @@ def aggregate(fields):
             'wind_speed_10m_max': round(max(paired_wind), 2) if paired_wind else None,
             'temperature_sample_count': len(bucket['temps']),
             'precipitation_interval_count': len(bucket['precip']),
+            'precipitation_metadata_signatures': [
+                {'signature': key, 'count': count} for key, count in sorted(bucket['precipSignatures'].items())
+            ],
             'wind_sample_count': len(paired_wind),
             'sampling_interval_hours': 6,
         }

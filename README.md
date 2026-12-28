@@ -270,3 +270,15 @@ After deployment, open `/api/diagnostics/ecmwf` before running the full consensu
 - Makes the Node adapter timeout configurable with `ECMWF_ADAPTER_TIMEOUT_MS` (default 720000 ms; bounded 120000–900000 ms).
 - Preserves NOAA GFS acquisition and aggregation logic. DWD/JMA remain disabled; Windy is excluded.
 
+
+
+## v1.3.0 — Forecast Quality Assurance
+
+- Adds daily precipitation GRIB metadata signatures (parameter, units, step type, start/end step and step range) and interval counts for audit.
+- Preserves the original ECMWF and NOAA precipitation totals; this release does not guess or silently rewrite accumulation periods.
+- Adds model-spread screening for temperature, rainfall and wind, plus incomplete six-hour sampling flags.
+- Adds a `quality` object to `/api/consensus` with review flags, model/date sampling details and thresholds.
+- `summary.productionReady` is now false when rainfall disagreement exceeds the configured review thresholds.
+- Keeps the primary Open-Meteo → MET Norway dashboard unchanged; DWD/JMA remain disabled; Windy is excluded.
+
+Quality thresholds are screening rules, not calibrated probabilities or a guarantee of forecast accuracy. Review the `quality.precipitationSampling` signatures before accepting rainfall consensus.
