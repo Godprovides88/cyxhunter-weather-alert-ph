@@ -1,12 +1,12 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.10",
-  "description": "Philippine weather dashboard with live version synchronization, source validation, forecast completeness QA and resilient direct GRIB2 model acquisition",
+  "version": "1.3.11",
+  "description": "Philippine weather dashboard with synchronized version labels, bounded parallel GRIB2 model acquisition, request coalescing and forecast quality validation",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && node scripts/test_consensus_quality.js"
+    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js"
   },
   "engines": {
     "node": ">=20"

@@ -379,3 +379,17 @@ Validation performed locally: JavaScript syntax checks, Python compilation, GRIB
 ## v1.3.10 — automatic version display synchronization
 
 The header badge, sidebar version label, and browser title now read the deployed version from `/api/health` (which uses `package.json`). Update `package.json` for each release; visible labels update automatically after deployment. If the health endpoint cannot verify the version, labels show “version unavailable” rather than a stale release number.
+
+
+## v1.3.11 – Model Pipeline Reliability Update
+
+- Bounded independent model acquisition deadlines: ECMWF 90s, NOAA GFS 150s, DWD ICON 90s (environment overrides remain supported, capped at 180s).
+- Parallel source outcomes are retained: one failed or timed-out provider does not discard successful model results.
+- Duplicate consensus requests for the same rounded coordinates share one in-flight acquisition.
+- API responses expose per-model elapsed time and timeout diagnostics.
+- Dashboard shows elapsed-time progress and has a 170-second client deadline, above the maximum default server acquisition window.
+- The regular Open-Meteo / MET Norway weather forecast remains separate and operational.
+- JMA remains disabled pending access, Philippine coverage and reuse verification. Windy is excluded.
+- Visible version labels continue to read the deployed version from `/api/health`.
+
+Docker image builds and live upstream retrieval must be verified on the separate Render test service before production promotion.

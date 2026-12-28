@@ -1,0 +1,12 @@
+const fs=require('fs');
+const server=fs.readFileSync('server.js','utf8');
+const client=fs.readFileSync('public/app.js','utf8');
+const pkg=require('../package.json');
+const assert=require('assert');
+assert.equal(pkg.version,'1.3.11');
+assert.match(server,/MODEL_TIMEOUT_DEFAULTS = \{ecmwf_ifs:90000,noaa_gfs:150000,dwd_icon:90000\}/);
+assert.match(server,/const CONSENSUS_INFLIGHT = new Map\(\)/);
+assert.match(server,/CONSENSUS_INFLIGHT\.get\(key\)/);
+assert.match(client,/timeoutMs:170000/);
+assert.match(client,/Independent model sources are still responding/);
+console.log('PASS: bounded per-model deadlines, duplicate-request coalescing, visible progress and frontend timeout alignment.');

@@ -192,12 +192,14 @@ async function loadConsensus(){
   $('consensusMeta').textContent='Checking independent forecast sources. ECMWF may be unavailable; available model data will be shown when the request completes.';
   $('consensusRows').innerHTML='<tr><td colspan="5">Retrieving model forecasts…</td></tr>';
   const refresh=$('consensusRefresh');if(refresh){refresh.disabled=true;refresh.textContent='Loading…';}
+  const requestStarted=Date.now();
+  const progressTimer=setInterval(()=>{const seconds=Math.floor((Date.now()-requestStarted)/1000);if(seconds>=15){$('consensusMeta').textContent=`Independent model sources are still responding · ${seconds}s elapsed. Each source has its own timeout; the regular weather forecast remains available.`;}},1000);
   try{
-    const d=await getJSON(`/api/consensus?lat=${state.lat}&lon=${state.lon}`,{timeoutMs:210000});
+    const d=await getJSON(`/api/consensus?lat=${state.lat}&lon=${state.lon}`,{timeoutMs:170000});
     $('consensusCount').textContent=`${d.summary.availableModels}/${d.summary.requestedModels}`;
     status.textContent=d.summary.consensusLabel;
-    $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;
-    $('modelStatusList').innerHTML=d.models.map(m=>`<div class="model-status"><span class="${m.status==='available'?'status-ok':'status-off'}"></span><div><b>${m.name}</b><small>${m.status==='available'?(m.stale?'Stale cached data · ':m.cacheStatus==='fresh_cache'?'Cached · ':'Live · ')+m.family:(m.error||'Unavailable')}</small></div></div>`).join('');
+    $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · acquisition ${(Number(d.acquisitionElapsedMs||0)/1000).toFixed(1)}s · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;
+    $('modelStatusList').innerHTML=d.models.map(m=>`<div class="model-status"><span class="${m.status==='available'?'status-ok':'status-off'}"></span><div><b>${m.name}</b><small>${m.status==='available'?(m.stale?'Stale cached data · ':m.cacheStatus==='fresh_cache'?'Cached · ':'Live · ')+m.family:(m.error||'Unavailable')+(m.adapterDiagnostics?` · ${(m.adapterDiagnostics.elapsedMs/1000).toFixed(1)}s${m.adapterDiagnostics.timedOut?' timeout':''}`:'')}</small></div></div>`).join('');
     const rows=d.daily||[];
     const incompleteKeys=new Set((d.quality?.incompleteDays||[]).map(x=>`${x.model}|${x.date}`));
     $('consensusRows').innerHTML=rows.length?rows.map(r=>{const affected=(d.models||[]).filter(m=>m.status==='available'&&incompleteKeys.has(`${m.name}|${r.date}`));const partial=affected.length>0;return `<tr><td><b>${dateLabel(r.date,{weekday:'short',month:'short',day:'numeric'})}</b>${partial?'<small class="partial-day-label">PARTIAL / INCOMPLETE SAMPLES</small>':''}</td><td>${consensusCell(r.temperature_2m_max,'°')}</td><td>${consensusCell(r.temperature_2m_min,'°')}</td><td>${consensusCell(r.precipitation_sum,'')}</td><td>${consensusCell(r.wind_speed_10m_max,'')}</td></tr>`}).join(''):'<tr><td colspan="5">No matching forecast dates were returned by available models.</td></tr>';
@@ -211,10 +213,11 @@ async function loadConsensus(){
   }catch(e){
     $('consensusStatus').textContent='Model comparison unavailable';
     $('consensusCount').textContent='—/4';
-    $('consensusMeta').textContent=e.message;
+    $('consensusMeta').textContent=e.message+' The server applies independent model time limits; retrying does not affect the regular weather forecast.';
     $('consensusRows').innerHTML='<tr><td colspan="5">Model comparison could not be loaded.</td></tr>';
     $('modelStatusList').innerHTML='<span>Model status unavailable. '+e.message+'</span>';
   }finally{
+    clearInterval(progressTimer);
     if(refresh){refresh.disabled=false;refresh.textContent='↻ Refresh models';}
   }
 }
