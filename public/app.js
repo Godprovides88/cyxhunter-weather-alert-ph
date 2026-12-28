@@ -173,7 +173,36 @@ function setChart(id,config){if(state.charts[id])state.charts[id].destroy();stat
 function renderRainChart(dates,vals){const n=state.rainDays;const cfg=chartBase();cfg.plugins.legend.display=false;cfg.scales.y.beginAtZero=true;cfg.scales.y.title={display:true,text:'Rainfall (mm)',color:'#91a7c0',font:{size:9}};setChart('rainChart',{type:'bar',data:{labels:dates.slice(0,n).map(dateLabel),datasets:[{label:'Daily precipitation',data:vals.slice(0,n),backgroundColor:'rgba(62,177,235,.72)',borderColor:'#56c8f3',borderWidth:1,borderRadius:5,maxBarThickness:30}]},options:cfg})}
 function renderTempChart(dates,high,low){const cfg=chartBase();cfg.scales.y.title={display:true,text:'Temperature (°C)',color:'#91a7c0',font:{size:9}};setChart('tempChart',{type:'line',data:{labels:dates.map(dateLabel),datasets:[{label:'Daily high',data:high,borderColor:'#ffad63',backgroundColor:'rgba(255,173,99,.1)',tension:.32,pointRadius:2,fill:false},{label:'Daily low',data:low,borderColor:'#54bce9',backgroundColor:'rgba(84,188,233,.1)',tension:.32,pointRadius:2,fill:false}]},options:cfg})}
 function renderEnso(d){if(d.error){$('ensoSignal').textContent='ENSO data unavailable';$('oniValue').textContent='--';$('oniPeriod').textContent='No verified ONI season';$('ensoNote').textContent=d.error;return}const v=d.latest?.value;$('ensoSignal').textContent=Number.isFinite(v)?(d.signal||'ENSO signal unavailable'):'ENSO data unavailable';$('oniValue').textContent=Number.isFinite(v)?(v>0?'+':'')+v.toFixed(1):'--';$('oniPeriod').textContent=d.latest?`${d.latest.period} · ${d.latest.year} (latest available ONI season)`:'No verified ONI season available';$('ensoNote').textContent=(d.caveat||'')+(d.fetchedAt?` Data retrieved: ${new Date(d.fetchedAt).toLocaleString('en-PH')}.`:'')+(d.stale?' Showing previously cached NOAA data.':'')}
-async function loadSeasonal(){try{const d=await getJSON(`/api/seasonal?lat=${state.lat}&lon=${state.lon}`);const times=d.daily?.time||[];const temps=d.daily?.temperature_2m_mean||[];const rain=d.daily?.precipitation_sum||[];if(!times.length)throw new Error('No seasonal data returned.');const months={};times.forEach((date,i)=>{const key=date.slice(0,7);months[key]??={temp:[],rain:0};if(Number.isFinite(temps[i]))months[key].temp.push(temps[i]);months[key].rain+=Number(rain[i])||0});const labels=Object.keys(months).slice(0,12);const t=labels.map(k=>months[k].temp.length?months[k].temp.reduce((a,b)=>a+b,0)/months[k].temp.length:null);const r=labels.map(k=>months[k].rain);const cfg=chartBase();cfg.scales.y.title={display:true,text:'Mean temp (°C) / rainfall (mm)',color:'#91a7c0',font:{size:9}};setChart('seasonChart',{type:'bar',data:{labels:labels.map(k=>new Date(k+'-15T12:00:00').toLocaleDateString('en-PH',{month:'short',year:'2-digit'})),datasets:[{type:'bar',label:'Rainfall (mm)',data:r,backgroundColor:'rgba(57,161,222,.48)',borderRadius:4,yAxisID:'y'},{type:'line',label:'Mean temperature (°C)',data:t,borderColor:'#ffb56e',backgroundColor:'#ffb56e',tension:.3,pointRadius:2,yAxisID:'y1'}]},options:{...cfg,scales:{...cfg.scales,y:{...cfg.scales.y,position:'left'},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#ffbd87',font:{size:9}}}}}});$('seasonNote').textContent='Seasonal model: ECMWF SEAS5 via Open-Meteo. Monthly values are aggregated from daily model output. Availability and lead time vary; check official PAGASA outlooks.';}catch(e){$('seasonNote').textContent='Seasonal model data is currently unavailable for this location or initialization. '+e.message+' Check PAGASA seasonal outlooks for official guidance.';}}
+async function loadSeasonal(){
+  const note=$('seasonNote');
+  try{
+    const d=await getJSON(`/api/seasonal?lat=${state.lat}&lon=${state.lon}`);
+    const m=d.monthly||{},times=Array.isArray(m.time)?m.time:[];
+    const rain=Array.isArray(m.precipitation_mean)?m.precipitation_mean:[];
+    const rainAnom=Array.isArray(m.precipitation_anomaly)?m.precipitation_anomaly:[];
+    const temps=Array.isArray(m.temperature_2m_mean)?m.temperature_2m_mean:[];
+    const tempAnom=Array.isArray(m.temperature_2m_anomaly)?m.temperature_2m_anomaly:[];
+    if(!times.length)throw new Error('No monthly forecast dates were returned.');
+    const valid=(v)=>v!==null&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+    const rows=times.map((date,i)=>({date,rain:valid(rain[i]),rainAnom:valid(rainAnom[i]),temp:valid(temps[i]),tempAnom:valid(tempAnom[i])}));
+    const labels=rows.map(x=>new Date(x.date+'T12:00:00').toLocaleDateString('en-PH',{month:'short',year:'2-digit'}));
+    const cfg=chartBase();cfg.scales.y.title={display:true,text:'Monthly precipitation (mm)',color:'#91a7c0',font:{size:9}};
+    setChart('seasonChart',{type:'bar',data:{labels,datasets:[
+      {type:'bar',label:'Monthly precipitation (mm)',data:rows.map(x=>x.rain),backgroundColor:'rgba(57,161,222,.48)',borderRadius:4,yAxisID:'y'},
+      {type:'line',label:'Mean temperature (°C)',data:rows.map(x=>x.temp),borderColor:'#ffb56e',backgroundColor:'#ffb56e',tension:.3,pointRadius:2,yAxisID:'y1'}
+    ]},options:{...cfg,scales:{...cfg.scales,y:{...cfg.scales.y,position:'left',beginAtZero:true},y1:{position:'right',grid:{drawOnChartArea:false},ticks:{color:'#ffbd87',font:{size:9}}}}}});
+    const fmtVal=(v,digits=1)=>v===null?'—':`${v>0?'+':''}${v.toFixed(digits)}`;
+    const rowsHtml=rows.map(x=>`<tr><td>${new Date(x.date+'T12:00:00').toLocaleDateString('en-PH',{month:'long',year:'numeric'})}</td><td>${x.rain===null?'—':x.rain.toFixed(1)}</td><td>${fmtVal(x.rainAnom)}${x.rainAnom===null?'':' mm'}</td><td>${x.temp===null?'—':x.temp.toFixed(1)}</td><td>${fmtVal(x.tempAnom)}${x.tempAnom===null?'':' °C'}</td></tr>`).join('');
+    const table=$('seasonTable');
+    if(table)table.innerHTML=`<div class="season-table-wrap"><table class="season-table"><thead><tr><th>Month</th><th>Rain (mm)</th><th>Rain anomaly (mm)</th><th>Temp (°C)</th><th>Temp anomaly (°C)</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+    const q=d.quality||{},warnings=Array.isArray(q.warnings)?q.warnings:[];
+    const fetched=d._meta?.fetchedAt?new Date(d._meta.fetchedAt).toLocaleString('en-PH'):'not reported';
+    note.textContent=`${d.model||'ECMWF SEAS5'} · ${d.resolutionKm||36} km grid · ${state.place} (${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}). Monthly values are taken directly from the seasonal API, not summed from daily data. Anomaly = forecast minus model climatology. ${warnings.length?`Data quality: ${warnings.join(' ')}`:'Monthly fields passed basic completeness checks.'} Retrieved: ${fetched}. Area-scale, uncorrected guidance; not a precise local forecast.`;
+  }catch(e){
+    const table=$('seasonTable');if(table)table.innerHTML='';
+    note.textContent='Seasonal outlook unavailable or failed validation. No estimated or zero-filled values are displayed. '+e.message+' Check official PAGASA seasonal outlooks.';
+  }
+}
 
 function consensusCell(x,unit=''){
   if(!x||!Number(x.count))return '—';

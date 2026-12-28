@@ -393,3 +393,17 @@ The header badge, sidebar version label, and browser title now read the deployed
 - Visible version labels continue to read the deployed version from `/api/health`.
 
 Docker image builds and live upstream retrieval must be verified on the separate Render test service before production promotion.
+
+
+## v1.3.12 — Seasonal outlook data validation
+
+- Seasonal endpoint now requests native ECMWF SEAS5 monthly variables: precipitation mean/anomaly and 2 m temperature mean/anomaly.
+- The dashboard no longer aggregates daily precipitation values into monthly totals.
+- Monthly data are checked for a valid time axis, missing fields, invalid values, and array-length mismatches. Missing values remain null; genuine zero values remain zero.
+- The seasonal panel displays the model's monthly precipitation and temperature values plus their anomalies against the model climatology.
+- The panel reports the selected location, coordinates, model grid resolution, retrieval time, and validation warnings.
+- Seasonal guidance is explicitly described as uncorrected area-scale guidance, not a precise local forecast.
+- No replacement values are fabricated when the seasonal API is unavailable or fails validation.
+- The existing weather forecast, ENSO monitor, astronomical calculations, direct model adapters, and automatic version synchronization are retained.
+
+Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-meteo.com/en/docs/seasonal-forecast-api. The service documents a 36 km grid, 51 ensemble members, up to seven months of SEAS5 guidance, and warns that data are not bias-corrected for precise local conditions.

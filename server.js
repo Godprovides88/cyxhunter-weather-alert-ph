@@ -260,18 +260,42 @@ app.get('/api/weather',async(req,res)=>{
   }
 });
 
+function validateSeasonalPayload(raw,lat,lon){
+  const m=raw?.monthly;
+  if(!m||!Array.isArray(m.time)||!m.time.length)throw new Error('The seasonal API did not return a monthly time series.');
+  const fields=['precipitation_mean','precipitation_anomaly','temperature_2m_mean','temperature_2m_anomaly'];
+  const quality={validMonths:m.time.length,fields:{},warnings:[]};
+  for(const field of fields){
+    const values=m[field];
+    if(!Array.isArray(values)){
+      quality.fields[field]={present:false,validCount:0};
+      quality.warnings.push(`Missing monthly field: ${field}`);
+      continue;
+    }
+    const validCount=values.filter(v=>v!==null&&v!==''&&Number.isFinite(Number(v))).length;
+    quality.fields[field]={present:true,validCount,arrayLength:values.length};
+    if(values.length!==m.time.length)quality.warnings.push(`${field} length does not match monthly dates.`);
+    if(validCount===0)quality.warnings.push(`${field} contains no valid numeric values.`);
+  }
+  if(!fields.some(f=>quality.fields[f]?.validCount>0))throw new Error('The seasonal response contains no usable monthly forecast values.');
+  return {...raw,quality:{...quality,status:quality.warnings.length?'partial':'validated'},location:{latitude:lat,longitude:lon},model:'ECMWF SEAS5',resolutionKm:36,interpretation:'Area-scale seasonal guidance; not bias-corrected or a precise local forecast.'};
+}
+
 app.get('/api/seasonal',async(req,res)=>{
   try {
     const lat=Number(req.query.lat),lon=Number(req.query.lon);
     if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
+    // Use native monthly SEAS5 fields. Do not sum daily values or convert missing values to zero.
     const params=new URLSearchParams({
       latitude:String(lat),longitude:String(lon),timezone:'Asia/Manila',
-      daily:'temperature_2m_mean,precipitation_sum',models:'ecmwf_seas5',forecast_days:'215'
+      monthly:'precipitation_mean,precipitation_anomaly,temperature_2m_mean,temperature_2m_anomaly',
+      models:'ecmwf_seas5',forecast_days:'215'
     });
-    res.json(await cachedFetch(`seasonal:${lat.toFixed(2)}:${lon.toFixed(2)}`,`https://seasonal-api.open-meteo.com/v1/seasonal?${params}`,'seasonal'));
+    const raw=await cachedFetch(`seasonal:${lat.toFixed(2)}:${lon.toFixed(2)}`,`https://seasonal-api.open-meteo.com/v1/seasonal?${params}`,'seasonal');
+    res.json(validateSeasonalPayload(raw,lat,lon));
   } catch(e) {
-    res.status(502).json({error:'Seasonal model data is unavailable for this location or date.',detail:e.message,
-      note:'Seasonal forecast availability varies. Use official PAGASA climate outlooks for authoritative guidance.'});
+    res.status(502).json({error:'Seasonal model data is unavailable or failed validation.',detail:e.message,
+      note:'No substitute values are generated. Check official PAGASA seasonal outlooks for authoritative guidance.'});
   }
 });
 
