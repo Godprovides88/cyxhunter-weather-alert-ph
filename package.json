@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.21",
-  "description": "Philippine weather dashboard with bounded ECMWF mirror failover, ecCodes iterator sampling for native unstructured grids, validated NOAA ENSO monitoring, and direct multi-model consensus",
+  "version": "1.3.22",
+  "description": "Philippine weather dashboard with direct GRIB2 consensus, validated ENSO monitoring, and non-invasive ECCC GDPS/NOAA AIGFS source compatibility audit",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

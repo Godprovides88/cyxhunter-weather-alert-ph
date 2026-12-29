@@ -1,4 +1,12 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.21
+# CYXHUNTER WEATHER ALERT PH
+
+## v1.3.22 — Candidate-source compatibility audit
+
+This release adds `GET /api/source-audit`, a separate, non-invasive diagnostic for Environment and Climate Change Canada GDPS and NOAA AIGFS. It checks public HTTPS listings, downloads at most one bounded GRIB2 sample per source, decodes metadata with ecCodes, and attempts nearest-grid-point sampling for Manila (14.5995, 120.9842). It does **not** register either candidate in operational consensus or change the two-independent-model minimum. Review the returned `status`, `sampleUrl`, GRIB metadata, and sampling result before any production adapter is enabled.
+
+Run locally with `python3 scripts/source_audit.py` in the Docker environment. Live source availability must be checked from the deployed Render service using `/api/source-audit`.
+
+ — v1.3.21
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 

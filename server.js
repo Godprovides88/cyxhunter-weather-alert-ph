@@ -564,6 +564,30 @@ async function buildConsensusResponse(lat,lon){
   return {location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},acquisitionElapsedMs:Date.now()-acquisitionStartedAt,acquisitionSchedule:{stages:[{name:'ECMWF IFS + NOAA GFS',elapsedMs:firstStageElapsedMs},{name:'DWD ICON',elapsedMs:dwdElapsedMs}],note:'DWD full-grid acquisition starts after ECMWF and NOAA finish to reduce resource contention.'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.filter(m=>m.enabled).length,configuredModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD ICON Global is attempted from the DWD v1 Open Data tree on its native unstructured grid; only successfully downloaded and decoded point samples are included.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. JMA remains disabled pending public-access, coverage and reuse verification. DWD source attribution is required under CC BY 4.0.'};
 }
 
+// Candidate-source audit is deliberately separate from operational consensus.
+// It downloads at most one sample file per candidate and never changes model status.
+app.get('/api/source-audit',async(_req,res)=>{
+  const started=Date.now();
+  try{
+    const {stdout,stderr}=await execFileAsync(PYTHON_BIN,[
+      path.join(__dirname,'scripts','source_audit.py')
+    ],{
+      timeout:180000,maxBuffer:2*1024*1024,
+      env:{...process.env,PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}
+    });
+    const lines=String(stdout||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+    let payload=null;
+    for(let i=lines.length-1;i>=0;i--){try{payload=JSON.parse(lines[i]);break;}catch{}}
+    if(!payload) return res.status(502).json({ok:false,error:'Candidate-source audit returned no valid JSON.',detail:String(stderr||stdout||'').slice(-1600),elapsedMs:Date.now()-started});
+    payload.applicationVersion=APP_VERSION;
+    payload.serverElapsedMs=Date.now()-started;
+    res.set('Cache-Control','no-store');
+    res.json(payload);
+  }catch(e){
+    res.status(502).json({ok:false,error:'Candidate-source audit could not complete.',detail:String(e.stderr||e.message||e).slice(-1600),elapsedMs:Date.now()-started});
+  }
+});
+
 app.get('/api/consensus',async(req,res)=>{
   const lat=Number(req.query.lat),lon=Number(req.query.lon);
   if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
