@@ -1,12 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH
-
-## v1.3.22 — Candidate-source compatibility audit
-
-This release adds `GET /api/source-audit`, a separate, non-invasive diagnostic for Environment and Climate Change Canada GDPS and NOAA AIGFS. It checks public HTTPS listings, downloads at most one bounded GRIB2 sample per source, decodes metadata with ecCodes, and attempts nearest-grid-point sampling for Manila (14.5995, 120.9842). It does **not** register either candidate in operational consensus or change the two-independent-model minimum. Review the returned `status`, `sampleUrl`, GRIB metadata, and sampling result before any production adapter is enabled.
-
-Run locally with `python3 scripts/source_audit.py` in the Docker environment. Live source availability must be checked from the deployed Render service using `/api/source-audit`.
-
- — v1.3.21
+# CYXHUNTER WEATHER ALERT PH — v1.3.22
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -449,7 +441,7 @@ Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-me
 
 ## v1.3.16 — direct model acquisition resilience
 
-- ECMWF IFS acquisition now tries the official AWS Open Data replica first and falls back to the official ECMWF Open Data portal. The source order is configurable with `ECMWF_SOURCES`; supported client sources are `aws`, `ecmwf`, `google`, and `azure`. The v1.3.21 default is `aws,google,azure,ecmwf`.
+- ECMWF IFS acquisition now tries the official AWS Open Data replica first and falls back to the official ECMWF Open Data portal. The source order is configurable with `ECMWF_SOURCES`; supported client sources are `aws`, `ecmwf`, `google`, and `azure`. The v1.3.22 default remains `aws,google,azure,ecmwf`.
 - ECMWF mirror fallback does not combine different models or fabricate values; a model is accepted only after both parameter groups download, decode, and produce daily point fields.
 - DWD ICON Global directory discovery now retries transient listing errors, discovers parameter cycles and forecast steps concurrently, and reports latest available directories when no common run exists. Its four required variables and 6-hourly steps through 120 hours are retained.
 - DWD ICON forecast files (up to 80 per cycle) are downloaded with bounded concurrency (default six workers, configurable with `DWD_DOWNLOAD_WORKERS`) and decoded sequentially to limit peak memory on small instances. Six-hourly sampling and the existing four-variable requirements are preserved.
@@ -507,10 +499,10 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - These changes are offline-tested only. Live DWD iterator compatibility/performance and ECMWF mirror availability must be confirmed from the deployed `/api/consensus` response. The minimum two-independent-model consensus rule is unchanged.
 
 
-## v1.3.23 runtime repair
+## v1.3.22 targeted reliability repair
 
-- Install the Python `eccodes` wheel explicitly into `/opt/venv` rather than relying only on Debian system-site packages.
-- Keep ECMWF Open Data client in the same virtual environment.
-- Test Python ecCodes bindings independently from the optional `grib_ls` command-line utility.
-- Expose Python executable, version and module path in the candidate source audit.
-- ECCC GDPS and NOAA AIGFS remain audit-only candidates and are not counted in operational consensus.
+- Corrected MET Norway precipitation normalization: the adapter selects the shortest available precipitation interval, rejects overlapping forecast windows, and allocates accepted interval totals across Philippine local calendar days by overlap.
+- Removed misleading apparent-temperature values from MET Norway fallback responses. The source does not provide an equivalent field in the normalized payload, so the UI now reports it as unavailable instead of copying air temperature.
+- Added MET Norway rate-limit cooldown handling and bounded exponential backoff when the provider does not supply `Retry-After`.
+- Added frontend request-generation guards so delayed weather, seasonal, and multi-model responses for an earlier selected location cannot overwrite the latest location's display.
+- Kept the existing free providers and direct GRIB2 model pipeline. No Windy integration or paid API dependency was added.

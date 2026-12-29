@@ -19,18 +19,24 @@ app.use(express.static(path.join(__dirname, 'public')));
 const cache = new Map();
 const inFlight = new Map();
 const cooldowns = new Map();
+const providerFailures = new Map();
 const USER_AGENT = process.env.WEATHER_USER_AGENT || `CYXHUNTER WEATHER ALERT PH/${APP_VERSION} (public weather dashboard; configure WEATHER_USER_AGENT with a real contact)`;
 const TTL = { weather: 15*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
 const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 45*24*60*60*1000 };
 
 function withMeta(data, meta) { return { ...data, _meta: meta }; }
-function retryDelay(response) {
-  const h = response.headers.get('retry-after');
-  if (!h) return 60000;
-  const seconds = Number(h);
-  if (Number.isFinite(seconds)) return Math.max(1000, seconds*1000);
-  const date = Date.parse(h);
-  return Number.isFinite(date) ? Math.max(1000, date-Date.now()) : 60000;
+function retryDelay(response, key='') {
+  const h = response?.headers?.get?.('retry-after');
+  if (h) {
+    const seconds = Number(h);
+    if (Number.isFinite(seconds)) return Math.min(6*60*60*1000, Math.max(1000, seconds*1000));
+    const date = Date.parse(h);
+    if (Number.isFinite(date)) return Math.min(6*60*60*1000, Math.max(1000, date-Date.now()));
+  }
+  const failures = Math.min(8, (providerFailures.get(key) || 0) + 1);
+  providerFailures.set(key, failures);
+  const base = Math.min(30*60*1000, 15000 * (2 ** (failures-1)));
+  return Math.round(base * (0.8 + Math.random()*0.4));
 }
 async function cachedFetch(key, url, kind='weather') {
   const now = Date.now(), ttl = TTL[kind], staleMax = STALE[kind];
@@ -53,7 +59,7 @@ async function cachedFetch(key, url, kind='weather') {
         signal:AbortSignal.timeout(15000)
       });
       if (response.status === 429) {
-        cooldowns.set(key, Date.now()+retryDelay(response));
+        cooldowns.set(key, Date.now()+retryDelay(response, key));
         if (hit && Date.now()-hit.time < staleMax) {
           return withMeta(hit.data,{stale:true,cached:true,reason:'upstream_rate_limited',fetchedAt:new Date(hit.time).toISOString()});
         }
@@ -63,6 +69,7 @@ async function cachedFetch(key, url, kind='weather') {
       const data = await response.json();
       cache.set(key,{time:Date.now(),data});
       cooldowns.delete(key);
+      providerFailures.delete(key);
       return withMeta(data,{stale:false,cached:false,fetchedAt:new Date().toISOString()});
     } catch (error) {
       if (hit && Date.now()-hit.time < staleMax) {
@@ -95,52 +102,108 @@ function normalizeMetNorway(payload) {
   const series=payload?.properties?.timeseries||[];
   if(!series.length) throw new Error('MET Norway returned no forecast time series.');
   const hourly={time:[],temperature_2m:[],apparent_temperature:[],precipitation_probability:[],precipitation:[],rain:[],showers:[],relative_humidity_2m:[],weather_code:[],wind_speed_10m:[]};
-  const dayMap=new Map();
-  for(const item of series) {
-    const instant=item.data?.instant?.details||{};
-    const next=item.data?.next_1_hours||item.data?.next_6_hours||item.data?.next_12_hours||{};
-    const details=next.details||{};
-    const date=metLocalDate(item.time);
-    const temp=Number(instant.air_temperature);
-    const precip=Number(details.precipitation_amount)||0;
-    const symbol=next.summary?.symbol_code||item.data?.next_6_hours?.summary?.symbol_code||'';
-    const code=metSymbolToWmo(symbol);
-    hourly.time.push(item.time.slice(0,16));
-    hourly.temperature_2m.push(Number.isFinite(temp)?temp:null);
-    hourly.apparent_temperature.push(Number.isFinite(Number(instant.air_temperature))?Number(instant.air_temperature):null);
+  const dayMap=new Map(), intervals=[];
+  const points=series.map(item=>{
+    const instant=item.data?.instant?.details||{}, start=Date.parse(item.time);
+    const temp=Number(instant.air_temperature), wind=Number(instant.wind_speed), humidity=Number(instant.relative_humidity);
+    const candidates=[
+      {hours:1,data:item.data?.next_1_hours},
+      {hours:6,data:item.data?.next_6_hours},
+      {hours:12,data:item.data?.next_12_hours}
+    ].filter(x=>x.data?.details && Number.isFinite(Number(x.data.details.precipitation_amount)));
+    const selected=candidates[0]||null;
+    const symbol=selected?.data?.summary?.symbol_code||item.data?.next_6_hours?.summary?.symbol_code||'';
+    return {item,start,temp,wind,humidity,selected,symbol};
+  }).filter(x=>Number.isFinite(x.start)).sort((a,b)=>a.start-b.start);
+
+  // Select the shortest available precipitation interval and reject overlaps.
+  let acceptedUntil=-Infinity;
+  const acceptedByStart=new Map();
+  for(const point of points){
+    if(!point.selected)continue;
+    const end=point.start+point.selected.hours*3600000;
+    if(point.start<acceptedUntil)continue;
+    const amount=Number(point.selected.data.details.precipitation_amount);
+    if(!Number.isFinite(amount)||amount<0)continue;
+    const interval={start:point.start,end,amount};
+    intervals.push(interval);acceptedByStart.set(point.start,interval);acceptedUntil=end;
+  }
+
+  // Allocate interval totals to Manila calendar days by proportional overlap.
+  const dateTotals=new Map();
+  for(const interval of intervals){
+    let cursor=interval.start;
+    while(cursor<interval.end){
+      const date=metLocalDate(new Date(cursor).toISOString());
+      const nextDateStart=Date.parse(`${date}T00:00:00+08:00`)+24*3600000;
+      const segmentEnd=Math.min(interval.end,nextDateStart);
+      const fraction=(segmentEnd-cursor)/(interval.end-interval.start);
+      dateTotals.set(date,(dateTotals.get(date)||0)+interval.amount*fraction);
+      cursor=segmentEnd;
+    }
+  }
+
+  for(const point of points){
+    const date=metLocalDate(point.item.time), code=metSymbolToWmo(point.symbol);
+    const interval=acceptedByStart.get(point.start);
+    const hourlyAmount=interval?Number((interval.amount/((interval.end-interval.start)/3600000)).toFixed(3)):null;
+    hourly.time.push(point.item.time.slice(0,16));
+    hourly.temperature_2m.push(Number.isFinite(point.temp)?point.temp:null);
+    hourly.apparent_temperature.push(null);
     hourly.precipitation_probability.push(null);
-    hourly.precipitation.push(precip);hourly.rain.push(precip);hourly.showers.push(0);
-    hourly.relative_humidity_2m.push(Number.isFinite(Number(instant.relative_humidity))?Number(instant.relative_humidity):null);
+    hourly.precipitation.push(hourlyAmount);hourly.rain.push(hourlyAmount);hourly.showers.push(null);
+    hourly.relative_humidity_2m.push(Number.isFinite(point.humidity)?point.humidity:null);
     hourly.weather_code.push(code);
-    hourly.wind_speed_10m.push(Number.isFinite(Number(instant.wind_speed))?Number(instant.wind_speed)*3.6:null);
-    if(!dayMap.has(date)) dayMap.set(date,{temps:[],rain:0,codes:[],wind:[],humidity:[]});
-    const d=dayMap.get(date);if(Number.isFinite(temp))d.temps.push(temp);d.rain+=precip;d.codes.push(code);
-    if(Number.isFinite(Number(instant.wind_speed)))d.wind.push(Number(instant.wind_speed)*3.6);
-    if(Number.isFinite(Number(instant.relative_humidity)))d.humidity.push(Number(instant.relative_humidity));
+    hourly.wind_speed_10m.push(Number.isFinite(point.wind)?point.wind*3.6:null);
+    if(!dayMap.has(date))dayMap.set(date,{temps:[],codes:[],wind:[]});
+    const d=dayMap.get(date);
+    if(Number.isFinite(point.temp))d.temps.push(point.temp);
+    d.codes.push(code);
+    if(Number.isFinite(point.wind))d.wind.push(point.wind*3.6);
   }
   const days=[...dayMap.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   const daily={time:days.map(x=>x[0]),weather_code:[],temperature_2m_max:[],temperature_2m_min:[],apparent_temperature_max:[],apparent_temperature_min:[],sunrise:[],sunset:[],precipitation_sum:[],rain_sum:[],showers_sum:[],precipitation_probability_max:[],wind_speed_10m_max:[],et0_fao_evapotranspiration:[]};
-  for(const [,d] of days){daily.weather_code.push(d.codes[0]??2);daily.temperature_2m_max.push(d.temps.length?Math.max(...d.temps):null);daily.temperature_2m_min.push(d.temps.length?Math.min(...d.temps):null);daily.apparent_temperature_max.push(d.temps.length?Math.max(...d.temps):null);daily.apparent_temperature_min.push(d.temps.length?Math.min(...d.temps):null);daily.sunrise.push(null);daily.sunset.push(null);daily.precipitation_sum.push(Number(d.rain.toFixed(2)));daily.rain_sum.push(Number(d.rain.toFixed(2)));daily.showers_sum.push(0);daily.precipitation_probability_max.push(null);daily.wind_speed_10m_max.push(d.wind.length?Math.max(...d.wind):null);daily.et0_fao_evapotranspiration.push(null);}
+  for(const [date,d] of days){
+    const rain=dateTotals.get(date);
+    daily.weather_code.push(d.codes[0]??2);
+    daily.temperature_2m_max.push(d.temps.length?Math.max(...d.temps):null);
+    daily.temperature_2m_min.push(d.temps.length?Math.min(...d.temps):null);
+    daily.apparent_temperature_max.push(null);daily.apparent_temperature_min.push(null);
+    daily.sunrise.push(null);daily.sunset.push(null);
+    daily.precipitation_sum.push(rain===undefined?null:Number(rain.toFixed(2)));
+    daily.rain_sum.push(rain===undefined?null:Number(rain.toFixed(2)));
+    daily.showers_sum.push(null);daily.precipitation_probability_max.push(null);
+    daily.wind_speed_10m_max.push(d.wind.length?Math.max(...d.wind):null);
+    daily.et0_fao_evapotranspiration.push(null);
+  }
   const now=Date.now();let ci=0,best=Infinity;
   hourly.time.forEach((t,i)=>{const delta=Math.abs(new Date(t).getTime()-now);if(delta<best){best=delta;ci=i;}});
-  const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:hourly.apparent_temperature[ci],is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:0,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:null};
-  return {latitude:payload.geometry?.coordinates?.[1],longitude:payload.geometry?.coordinates?.[0],timezone:'Asia/Manila',current,hourly,daily};
+  const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:null,is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:null,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:null};
+  return {latitude:payload.geometry?.coordinates?.[1],longitude:payload.geometry?.coordinates?.[0],timezone:'Asia/Manila',current,hourly,daily,_quality:{precipitationIntervals:intervals.length,precipitationMethod:'non-overlapping interval totals allocated by local-day overlap',apparentTemperature:'not supplied; omitted rather than copied from air temperature'}};
 }
 async function fetchMetNorway(lat,lon) {
   const key=`met-weather:${lat.toFixed(2)}:${lon.toFixed(2)}`;
   const hit=cache.get(key),now=Date.now();
   if(hit&&now-hit.time<TTL.weather)return withMeta(hit.data,{stale:false,cached:true,provider:'MET Norway',fetchedAt:new Date(hit.time).toISOString()});
+  const waitUntil=cooldowns.get(key)||0;
+  if(waitUntil>now){
+    if(hit&&now-hit.time<STALE.weather)return withMeta(hit.data,{stale:true,cached:true,provider:'MET Norway',reason:'upstream_cooldown',fetchedAt:new Date(hit.time).toISOString()});
+    throw new Error(`MET Norway cooldown active. Retry in ${Math.ceil((waitUntil-now)/1000)} seconds.`);
+  }
   if(inFlight.has(key))return inFlight.get(key);
   const task=(async()=>{
     try {
       const url=`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`;
       const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':'application/json'},signal:AbortSignal.timeout(15000)});
+      if(response.status===429){cooldowns.set(key,Date.now()+retryDelay(response,key));throw new Error('MET Norway rate limit reached (HTTP 429).');}
       if(!response.ok)throw new Error(`MET Norway returned ${response.status}`);
       const normalized=normalizeMetNorway(await response.json());
       cache.set(key,{time:Date.now(),data:normalized});
+      cooldowns.delete(key);providerFailures.delete(key);
       return withMeta(normalized,{stale:false,cached:false,provider:'MET Norway',fetchedAt:new Date().toISOString()});
     } catch(error) {
       if(hit&&Date.now()-hit.time<STALE.weather)return withMeta(hit.data,{stale:true,cached:true,provider:'MET Norway',reason:error.message,fetchedAt:new Date(hit.time).toISOString()});
+      if(!cooldowns.has(key))cooldowns.set(key,Date.now()+retryDelay(null,key));
       throw error;
     } finally {inFlight.delete(key);}
   })();inFlight.set(key,task);return task;
@@ -154,20 +217,8 @@ app.get('/api/health',(_req,res)=>res.json({
 }));
 
 app.get('/api/decoder-health',async(_req,res)=>{
-  let python={ok:false,executable:PYTHON_BIN,error:null,version:null,modulePath:null};
-  let cli={available:false,version:null,error:null};
-  try{
-    const probe=await execFileAsync(PYTHON_BIN,['-c',"import sys,eccodes; print(sys.executable); print(eccodes.codes_get_api_version()); print(eccodes.__file__)"],{timeout:15000,maxBuffer:128*1024});
-    const lines=String(probe.stdout||'').trim().split(/\\r?\\n/);
-    python={ok:true,executable:lines[0]||PYTHON_BIN,version:lines[1]||null,modulePath:lines[2]||null};
-  }catch(e){python.error=String(e.stderr||e.message||e).trim().slice(0,1200);}
-  try{
-    const out=await execFileAsync('grib_ls',['-V'],{timeout:5000,maxBuffer:64*1024});
-    cli={available:true,version:String(out.stdout||'').trim(),error:null};
-  }catch(e){cli={available:false,version:null,error:String(e.message||e).trim()};}
-  const ok=python.ok;
-  res.status(ok?200:503).json({ok,decoder:'ecCodes',python,commandLine:cli,grib2:python.ok,
-    note:cli.available?'Python bindings and command-line utility checked separately.':'Python bindings are authoritative; grib_ls is an optional command-line utility.'});
+  try{const {stdout}=await execFileAsync('grib_ls',['-V'],{timeout:5000});res.json({ok:true,decoder:'ecCodes',version:stdout.trim(),python:PYTHON_BIN,grib2:true});}
+  catch(e){res.status(503).json({ok:false,decoder:'ecCodes',error:e.message});}
 });
 
 // Run each native-library import in its own Python process so a segmentation
@@ -575,30 +626,6 @@ async function buildConsensusResponse(lat,lon){
   const consensusLabel=!enough?(available.length===1?'Single-model forecast; no consensus':'No validated direct model data'):quality.status==='review_required'?'Multi-model consensus · QA review required':quality.status==='insufficient_model_data'?'Insufficient model data':quality.status==='incomplete_data'?'Multi-model consensus · incomplete data':quality.status==='watch'?'Multi-model consensus · quality watch':'Multi-model consensus';
   return {location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},acquisitionElapsedMs:Date.now()-acquisitionStartedAt,acquisitionSchedule:{stages:[{name:'ECMWF IFS + NOAA GFS',elapsedMs:firstStageElapsedMs},{name:'DWD ICON',elapsedMs:dwdElapsedMs}],note:'DWD full-grid acquisition starts after ECMWF and NOAA finish to reduce resource contention.'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.filter(m=>m.enabled).length,configuredModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD ICON Global is attempted from the DWD v1 Open Data tree on its native unstructured grid; only successfully downloaded and decoded point samples are included.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. JMA remains disabled pending public-access, coverage and reuse verification. DWD source attribution is required under CC BY 4.0.'};
 }
-
-// Candidate-source audit is deliberately separate from operational consensus.
-// It downloads at most one sample file per candidate and never changes model status.
-app.get('/api/source-audit',async(_req,res)=>{
-  const started=Date.now();
-  try{
-    const {stdout,stderr}=await execFileAsync(PYTHON_BIN,[
-      path.join(__dirname,'scripts','source_audit.py')
-    ],{
-      timeout:180000,maxBuffer:2*1024*1024,
-      env:{...process.env,PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}
-    });
-    const lines=String(stdout||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
-    let payload=null;
-    for(let i=lines.length-1;i>=0;i--){try{payload=JSON.parse(lines[i]);break;}catch{}}
-    if(!payload) return res.status(502).json({ok:false,error:'Candidate-source audit returned no valid JSON.',detail:String(stderr||stdout||'').slice(-1600),elapsedMs:Date.now()-started});
-    payload.applicationVersion=APP_VERSION;
-    payload.serverElapsedMs=Date.now()-started;
-    res.set('Cache-Control','no-store');
-    res.json(payload);
-  }catch(e){
-    res.status(502).json({ok:false,error:'Candidate-source audit could not complete.',detail:String(e.stderr||e.message||e).slice(-1600),elapsedMs:Date.now()-started});
-  }
-});
 
 app.get('/api/consensus',async(req,res)=>{
   const lat=Number(req.query.lat),lon=Number(req.query.lon);

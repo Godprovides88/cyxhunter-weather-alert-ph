@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{} };
+const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{}, loadGeneration:0 };
 
 // Keep every visible version label synchronized with the deployed server version.
 async function syncAppVersion(){
@@ -44,13 +44,16 @@ async function getJSON(url, options={}){
     throw error;
   }finally{clearTimeout(timeout);}
 }
-function setPlace(name,lat,lon){state.place=name;state.lat=lat;state.lon=lon;$('placeName').textContent=name;$('coordsLabel').textContent=`${Math.abs(lat).toFixed(4)}° ${lat>=0?'N':'S'} · ${Math.abs(lon).toFixed(4)}° ${lon>=0?'E':'W'}`;if(state.marker)state.marker.setLatLng([lat,lon]);if(state.map)state.map.setView([lat,lon],8);loadAll()}
+function setPlace(name,lat,lon){state.loadGeneration++;state.place=name;state.lat=lat;state.lon=lon;$('placeName').textContent=name;$('coordsLabel').textContent=`${Math.abs(lat).toFixed(4)}° ${lat>=0?'N':'S'} · ${Math.abs(lon).toFixed(4)}° ${lon>=0?'E':'W'}`;if(state.marker)state.marker.setLatLng([lat,lon]);if(state.map)state.map.setView([lat,lon],8);loadAll()}
 async function loadAll(){
+  const generation=++state.loadGeneration;
+  const requestLat=state.lat,requestLon=state.lon,requestPlace=state.place;
   $('refreshBtn').disabled=true;$('refreshBtn').innerHTML='↻ <span>Loading…</span>';$('updatedAt').textContent='Updating…';
   const [weatherResult,ensoResult]=await Promise.allSettled([
-    getJSON(`/api/weather?lat=${state.lat}&lon=${state.lon}`),
+    getJSON(`/api/weather?lat=${requestLat}&lon=${requestLon}`),
     getJSON('/api/enso')
   ]);
+  if(generation!==state.loadGeneration)return;
   if(weatherResult.status==='fulfilled'){
     const weather=weatherResult.value;state.weather=weather;renderWeather(weather);
     if(weather._meta?.stale){
@@ -64,8 +67,9 @@ async function loadAll(){
   }
   if(ensoResult.status==='fulfilled')renderEnso(ensoResult.value);
   else renderEnso({error:ensoResult.reason.message});
-  loadSeasonal();
-  loadConsensus();
+  loadSeasonal(generation,requestLat,requestLon,requestPlace);
+  loadConsensus(generation,requestLat,requestLon);
+  if(generation!==state.loadGeneration)return;
   $('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';
 }
 function solarEvent(dateStr,lat,lon,isSunrise){
@@ -173,10 +177,11 @@ function setChart(id,config){if(state.charts[id])state.charts[id].destroy();stat
 function renderRainChart(dates,vals){const n=state.rainDays;const cfg=chartBase();cfg.plugins.legend.display=false;cfg.scales.y.beginAtZero=true;cfg.scales.y.title={display:true,text:'Rainfall (mm)',color:'#91a7c0',font:{size:9}};setChart('rainChart',{type:'bar',data:{labels:dates.slice(0,n).map(dateLabel),datasets:[{label:'Daily precipitation',data:vals.slice(0,n),backgroundColor:'rgba(62,177,235,.72)',borderColor:'#56c8f3',borderWidth:1,borderRadius:5,maxBarThickness:30}]},options:cfg})}
 function renderTempChart(dates,high,low){const cfg=chartBase();cfg.scales.y.title={display:true,text:'Temperature (°C)',color:'#91a7c0',font:{size:9}};setChart('tempChart',{type:'line',data:{labels:dates.map(dateLabel),datasets:[{label:'Daily high',data:high,borderColor:'#ffad63',backgroundColor:'rgba(255,173,99,.1)',tension:.32,pointRadius:2,fill:false},{label:'Daily low',data:low,borderColor:'#54bce9',backgroundColor:'rgba(84,188,233,.1)',tension:.32,pointRadius:2,fill:false}]},options:cfg})}
 function renderEnso(d){if(d.error){$('ensoSignal').textContent='ENSO data unavailable';$('oniValue').textContent='--';$('oniPeriod').textContent='No verified RONI season';$('ensoSupporting').textContent='Supporting indicators unavailable.';$('ensoNote').textContent=d.error;return}const v=d.latest?.value;$('ensoSignal').textContent=Number.isFinite(v)?(d.signal||'ENSO signal unavailable'):'ENSO data unavailable';$('oniValue').textContent=Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2):'--';$('oniPeriod').textContent=d.latest?`${d.latest.period} · ${d.latest.year} (latest NOAA RONI season)`:'No verified RONI season available';const mei=d.supporting?.mei_v2?.latest,oni=d.supporting?.legacy_oni?.latest;const fmtIndex=x=>x&&Number.isFinite(x.value)?`${x.index} ${x.period} ${x.year}: ${x.value>0?'+':''}${x.value.toFixed(2)}`:'unavailable';$('ensoSupporting').textContent=`Supporting indicators · ${fmtIndex(mei)} · Legacy ${fmtIndex(oni)}. These indices are not averaged.`;$('ensoNote').textContent=(d.caveat||'')+(d.fetchedAt?` Retrieved: ${new Date(d.fetchedAt).toLocaleString('en-PH')}.`:'')+(d.stale?' Showing previously validated cached RONI data.':'')+(d.quality?.warnings?.length?` Quality warning: ${d.quality.warnings.join('; ')}`:'')}
-async function loadSeasonal(){
+async function loadSeasonal(generation=state.loadGeneration,requestLat=state.lat,requestLon=state.lon,requestPlace=state.place){
   const note=$('seasonNote');
   try{
-    const d=await getJSON(`/api/seasonal?lat=${state.lat}&lon=${state.lon}`);
+    const d=await getJSON(`/api/seasonal?lat=${requestLat}&lon=${requestLon}`);
+    if(generation!==state.loadGeneration)return;
     const m=d.monthly||{},times=Array.isArray(m.time)?m.time:[];
     const rain=Array.isArray(m.precipitation_mean)?m.precipitation_mean:[];
     const rainAnom=Array.isArray(m.precipitation_anomaly)?m.precipitation_anomaly:[];
@@ -202,11 +207,12 @@ async function loadSeasonal(){
     const q=d.quality||{},warnings=Array.isArray(q.warnings)?q.warnings:[];
     const fetched=d._meta?.fetchedAt?new Date(d._meta.fetchedAt).toLocaleString('en-PH'):'not reported';
     const loc=d.location||{};
-    const requested=`${Number(loc.requestedLatitude??state.lat).toFixed(4)}° N, ${Number(loc.requestedLongitude??state.lon).toFixed(4)}° E`;
+    const requested=`${Number(loc.requestedLatitude??requestLat).toFixed(4)}° N, ${Number(loc.requestedLongitude??requestLon).toFixed(4)}° E`;
     const grid=Number.isFinite(Number(loc.gridLatitude))&&Number.isFinite(Number(loc.gridLongitude))?`${Number(loc.gridLatitude).toFixed(4)}°, ${Number(loc.gridLongitude).toFixed(4)}°`: 'not reported';
     const validMonths=rows.length;
-    note.textContent=`${d.model||'ECMWF SEAS5'} · ${d.resolutionKm||36} km grid · ${state.place}. Requested point: ${requested}; sampled model grid point: ${grid}. Showing ${validMonths} month(s) returned by the API; no extra months are generated. Model normal is estimated as forecast minus anomaly. Retrieved: ${fetched}. Data quality: ${q.status||'not reported'}${warnings.length?` · ${warnings.join(' ')}`:''}. Seasonal guidance is not bias-corrected or a precise local forecast; anomalies use the model's own climatology.`;
+    note.textContent=`${d.model||'ECMWF SEAS5'} · ${d.resolutionKm||36} km grid · ${requestPlace}. Requested point: ${requested}; sampled model grid point: ${grid}. Showing ${validMonths} month(s) returned by the API; no extra months are generated. Model normal is estimated as forecast minus anomaly. Retrieved: ${fetched}. Data quality: ${q.status||'not reported'}${warnings.length?` · ${warnings.join(' ')}`:''}. Seasonal guidance is not bias-corrected or a precise local forecast; anomalies use the model's own climatology.`;
   }catch(e){
+    if(generation!==state.loadGeneration)return;
     const table=$('seasonTable');if(table)table.innerHTML='';
     note.textContent='Seasonal outlook unavailable or failed validation. No estimated or zero-filled values are displayed. '+e.message+' Check official PAGASA seasonal outlooks.';
   }
@@ -224,15 +230,16 @@ function consensusCell(x,unit=''){
   const spread=`${fmt(x.min,1)}–${fmt(x.max,1)}`;
   return `<b>${fmt(x.mean,1)}${unit}</b><small>Mean · range ${spread}</small>`;
 }
-async function loadConsensus(){
+async function loadConsensus(generation=state.loadGeneration,requestLat=state.lat,requestLon=state.lon){
   const status=$('consensusStatus');if(status)status.textContent='Fetching official model data…';
   $('consensusMeta').textContent='Checking independent forecast sources. ECMWF may be unavailable; available model data will be shown when the request completes.';
   $('consensusRows').innerHTML='<tr><td colspan="5">Retrieving model forecasts…</td></tr>';
   const refresh=$('consensusRefresh');if(refresh){refresh.disabled=true;refresh.textContent='Loading…';}
   const requestStarted=Date.now();
-  const progressTimer=setInterval(()=>{const seconds=Math.floor((Date.now()-requestStarted)/1000);if(seconds>=15){$('consensusMeta').textContent=`Independent model sources are still responding · ${seconds}s elapsed. Each source has its own timeout; the regular weather forecast remains available.`;}},1000);
+  const progressTimer=setInterval(()=>{const seconds=Math.floor((Date.now()-requestStarted)/1000);if(generation===state.loadGeneration&&seconds>=15){$('consensusMeta').textContent=`Independent model sources are still responding · ${seconds}s elapsed. Each source has its own timeout; the regular weather forecast remains available.`;}},1000);
   try{
-    const d=await getJSON(`/api/consensus?lat=${state.lat}&lon=${state.lon}`,{timeoutMs:450000});
+    const d=await getJSON(`/api/consensus?lat=${requestLat}&lon=${requestLon}`,{timeoutMs:450000});
+    if(generation!==state.loadGeneration)return;
     $('consensusCount').textContent=`${d.summary.availableModels}/${d.summary.requestedModels}`;
     status.textContent=d.summary.consensusLabel;
     $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · acquisition ${(Number(d.acquisitionElapsedMs||0)/1000).toFixed(1)}s · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;
@@ -248,6 +255,7 @@ async function loadConsensus(){
       d.summary.availableModels===1?'Single-model values are populated from the available forecast and labelled by source. No multi-model mean or median is calculated; production readiness remains subject to QA.':
       'No direct GRIB2 model data is currently available. The regular dashboard forecast remains separate and operational.';
   }catch(e){
+    if(generation!==state.loadGeneration)return;
     $('consensusStatus').textContent='Model comparison unavailable';
     $('consensusCount').textContent='—/4';
     $('consensusMeta').textContent=e.message+' The server applies independent model time limits; retrying does not affect the regular weather forecast.';
@@ -255,7 +263,7 @@ async function loadConsensus(){
     $('modelStatusList').innerHTML='<span>Model status unavailable. '+e.message+'</span>';
   }finally{
     clearInterval(progressTimer);
-    if(refresh){refresh.disabled=false;refresh.textContent='↻ Refresh models';}
+    if(generation===state.loadGeneration&&refresh){refresh.disabled=false;refresh.textContent='↻ Refresh models';}
   }
 }
 

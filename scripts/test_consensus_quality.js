@@ -4,7 +4,7 @@ const fs = require('fs');
 const vm = require('vm');
 const source = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
 const start = source.indexOf('function assessConsensusQuality(');
-const end = source.indexOf("app.get('/api/source-audit'", start);
+const end = source.indexOf("app.get('/api/consensus'", start);
 if (start < 0 || end < 0) throw new Error('Quality assessment function not found');
 const fnSource = source.slice(start, end).replace(/\n\s*\nfunction buildConsensus[\s\S]*$/, '');
 const context = {};
