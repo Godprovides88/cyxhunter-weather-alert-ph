@@ -144,7 +144,7 @@ function validCoords(lat,lon) {
 }
 app.get('/api/health',(_req,res)=>res.json({
   ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:APP_VERSION,runtime:'docker',decoder:'ecCodes',
-  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON','JMA GSM'],consensusMode:'direct-grib2-adapters'
+  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
 }));
 
 app.get('/api/decoder-health',async(_req,res)=>{
@@ -375,7 +375,7 @@ const crypto = require('crypto');
 const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
-const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:90000,noaa_gfs:150000,dwd_icon:90000};
+const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:150000,noaa_gfs:150000,dwd_icon:180000};
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
@@ -525,7 +525,7 @@ async function buildConsensusResponse(lat,lon){
   const acquisitionStartedAt=Date.now();
   const models=await Promise.all(DIRECT_MODELS.map(async m=>{
     if(!m.enabled)return {...m,status:'disabled',daily:null,error:'JMA public GRIB2 access, Philippine coverage and reuse terms are not yet verified.'};
-    try {const data=await runGribAdapter(m,lat,lon);return {...m,status:'available',daily:data.daily,adapterDiagnostics:data.adapterDiagnostics,run:data.run,decoder:data.decoder,fieldCount:data.fieldCount,samplingIntervalHours:data.samplingIntervalHours,downloadedForecastFiles:data.downloadedForecastFiles,requestedForecastFiles:data.requestedForecastFiles,missingForecastHours:data.missingForecastHours,coverageComplete:data.coverageComplete,sourceGrid:data.sourceGrid,downloadBytes:data.downloadBytes,downloads:data.downloads,downloadTimingsSeconds:data.downloadTimingsSeconds,totalAcquisitionSeconds:data.totalAcquisitionSeconds,cache:data.cache};}
+    try {const data=await runGribAdapter(m,lat,lon);return {...m,status:'available',daily:data.daily,adapterDiagnostics:data.adapterDiagnostics,run:data.run,decoder:data.decoder,fieldCount:data.fieldCount,samplingIntervalHours:data.samplingIntervalHours,downloadedForecastFiles:data.downloadedForecastFiles,decodedForecastFiles:data.decodedForecastFiles,requestedForecastFiles:data.requestedForecastFiles,missingForecastHours:data.missingForecastHours,coverageComplete:data.coverageComplete,sourceGrid:data.sourceGrid,sourceMirror:data.sourceMirror,sourceFallbacksAttempted:data.sourceFallbacksAttempted,downloadConcurrency:data.downloadConcurrency,downloadFailures:data.downloadFailures,downloadBytes:data.downloadBytes,downloads:data.downloads,downloadTimingsSeconds:data.downloadTimingsSeconds,totalAcquisitionSeconds:data.totalAcquisitionSeconds,cache:data.cache};}
     catch(e){return {...m,status:'unavailable',daily:null,error:e.message,adapterDiagnostics:e.adapterDiagnostics||null};}
   }));
   const available=models.filter(m=>m.status==='available');

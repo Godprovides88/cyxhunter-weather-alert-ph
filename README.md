@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.15
+# CYXHUNTER WEATHER ALERT PH — v1.3.16
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -437,3 +437,17 @@ Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-me
 - Fixes legacy NOAA ONI parsing for the published `SEAS YR TOTAL ANOM` row format and reads the fourth-column anomaly.
 - Adds regression coverage for long historical records, threshold breaks, neutral latest values, cold runs and the NOAA ONI table format.
 - Preserves NOAA RONI as primary, MEI v2 as supporting context, the existing `/api/enso` route, website layout, and free-data-only design.
+
+
+## v1.3.16 — direct model acquisition resilience
+
+- ECMWF IFS acquisition now tries the official AWS Open Data replica first and falls back to the official ECMWF Open Data portal. The source order is configurable with `ECMWF_SOURCES`; supported client sources are `aws`, `ecmwf`, `google`, and `azure`. The default is `aws,ecmwf`.
+- ECMWF mirror fallback does not combine different models or fabricate values; a model is accepted only after both parameter groups download, decode, and produce daily point fields.
+- DWD ICON Global directory discovery now retries transient listing errors, discovers parameter cycles and forecast steps concurrently, and reports latest available directories when no common run exists. Its four required variables and 6-hourly steps through 120 hours are retained.
+- DWD ICON forecast files (up to 80 per cycle) are downloaded with bounded concurrency (default six workers, configurable with `DWD_DOWNLOAD_WORKERS`) and decoded sequentially to limit peak memory on small instances. Six-hourly sampling and the existing four-variable requirements are preserved.
+- DWD download and decode failures are retained in diagnostics; incomplete source coverage is not represented as complete.
+- ECMWF and DWD adapter deadlines are increased within bounded limits (150 seconds for ECMWF, 180 seconds for DWD by default); the browser request timeout is aligned with the maximum adapter deadline.
+- `/api/health` no longer lists disabled JMA GSM as an active consensus model.
+- NOAA GFS, ENSO RONI/MEI v2/ONI integration, the two-model consensus minimum, seasonal outlook, primary dashboard design, and free-data-only policy are retained.
+
+ECMWF Open Data mirrors are documented by ECMWF and are subject to the same open-data terms and attribution requirements. DWD Open Data remains attributed under its applicable CC BY 4.0 terms.

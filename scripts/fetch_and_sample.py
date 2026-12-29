@@ -277,35 +277,54 @@ def aggregate(fields):
     return daily
 
 
+def ecmwf_sources():
+    """Return configured official ECMWF Open Data mirrors in fallback order."""
+    raw = os.environ.get('ECMWF_SOURCES', 'aws,ecmwf')
+    allowed = {'aws', 'ecmwf', 'google', 'azure'}
+    sources = []
+    for item in raw.split(','):
+        source = item.strip().lower()
+        if source in allowed and source not in sources:
+            sources.append(source)
+    if not sources:
+        raise RuntimeError('ECMWF_SOURCES contains no supported source. Use aws,ecmwf,google,or azure.')
+    return sources
+
+
 def ecmwf(lat, lon, tmp):
-    # Split the four required parameters into two smaller requests. Keeping U/V
-    # together is essential for paired wind-speed calculation.
+    # Split the four required parameters into two requests. Try ECMWF's public
+    # AWS replica first, then the official ECMWF portal. Both are the same
+    # CC-BY-4.0 open-data subset; this is source failover, not model blending.
     groups = [
         ("thermodynamics", ["2t", "tp"]),
         ("wind", ["10u", "10v"]),
     ]
-    all_fields = []
-    downloads = []
-    total_bytes = 0
-    timings = {}
     os.environ["TQDM_DISABLE"] = "1"
-
     try:
         from ecmwf.opendata import Client
-        client = Client(source="ecmwf")
     except Exception as exc:
-        raise RuntimeError(f"ECMWF client initialization failed: {type(exc).__name__}: {exc}") from exc
+        raise RuntimeError(f"ECMWF client import failed: {type(exc).__name__}: {exc}") from exc
 
-    for group_name, params in groups:
-        target = str(Path(tmp) / f"ecmwf-{group_name}.grib2")
-        log_path = Path(tmp) / f"ecmwf-{group_name}.log"
-        started = dt.datetime.now(UTC)
-        last_error = None
-        max_attempts = max(2, min(3, int(os.environ.get('ECMWF_DOWNLOAD_ATTEMPTS', '3'))))
-        for attempt in range(1, max_attempts + 1):
+    source_errors = []
+    for source in ecmwf_sources():
+        all_fields, downloads, timings = [], [], {}
+        total_bytes = 0
+        source_started = time.monotonic()
+        try:
+            client = Client(source=source)
+        except Exception as exc:
+            source_errors.append(f"{source}: client initialization: {type(exc).__name__}: {exc}")
+            continue
+
+        source_failed = False
+        for group_name, params in groups:
+            target = str(Path(tmp) / f"ecmwf-{source}-{group_name}.grib2")
+            log_path = Path(tmp) / f"ecmwf-{source}-{group_name}.log"
+            started = time.monotonic()
+            last_error = None
+            # One attempt per mirror avoids spending the full request budget
+            # retrying a congested host while a healthy replica is available.
             try:
-                # Keep client/progress messages out of stdout; capture them for
-                # bounded diagnostics if the request fails.
                 with open(log_path, "w", encoding="utf-8") as log_stream:
                     with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
                         client.retrieve(
@@ -323,42 +342,43 @@ def ecmwf(lat, lon, tmp):
                     raise RuntimeError(f"GRIB2 file ({file_size} bytes) contained no decodable messages")
                 all_fields.extend(fields)
                 total_bytes += file_size
-                downloads.append({"group": group_name, "parameters": params, "attempt": attempt,
-                                  "downloadBytes": file_size, "decodedFields": len(fields)})
-                last_error = None
-                break
+                downloads.append({"group": group_name, "parameters": params,
+                                  "downloadBytes": file_size, "decodedFields": len(fields),
+                                  "source": source})
             except Exception as exc:
                 last_error = exc
-                if attempt < max_attempts:
-                    # Respect upstream throttling; do not immediately reconnect.
-                    time.sleep(15 * attempt)
-        elapsed = (dt.datetime.now(UTC) - started).total_seconds()
-        timings[group_name] = round(elapsed, 2)
-        if last_error is not None:
-            log_tail = ""
-            if log_path.exists():
-                log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:]
-            error_text = str(last_error)
-            throttle_note = ' Upstream connection-limit/throttling response detected; retries used progressive backoff.' if 'simultaneous connections' in error_text.lower() or 'connection limit' in error_text.lower() else ''
-            raise RuntimeError(
-                f"ECMWF {group_name} request failed after {max_attempts} attempts ({elapsed:.1f}s): "
-                f"{type(last_error).__name__}: {last_error}.{throttle_note}" +
-                ((" | client log: " + log_tail) if log_tail else "")
-            ) from last_error
 
-    daily = aggregate(all_fields)
-    if not daily:
-        raise RuntimeError(f"ECMWF decoded {len(all_fields)} GRIB fields ({total_bytes} bytes) but no supported daily fields were extracted.")
-    return {
-        "run": "Latest available ECMWF Open Data operational cycle",
-        "daily": daily,
-        "fieldCount": len(all_fields),
-        "downloadBytes": total_bytes,
-        "downloads": downloads,
-        "downloadTimingsSeconds": timings,
-        "totalAcquisitionSeconds": round(sum(timings.values()), 2),
-        "samplingIntervalHours": 6,
-    }
+            timings[group_name] = round(time.monotonic() - started, 2)
+            if last_error is not None:
+                log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-900:] if log_path.exists() else ""
+                source_errors.append(
+                    f"{source}/{group_name}: {type(last_error).__name__}: {last_error}" +
+                    ((" | client log: " + log_tail) if log_tail else "")
+                )
+                source_failed = True
+                break
+
+        if source_failed:
+            continue
+        daily = aggregate(all_fields)
+        if not daily:
+            source_errors.append(f"{source}: decoded {len(all_fields)} fields but no supported daily values were extracted")
+            continue
+        return {
+            "run": "Latest available ECMWF Open Data operational cycle",
+            "daily": daily,
+            "fieldCount": len(all_fields),
+            "downloadBytes": total_bytes,
+            "downloads": downloads,
+            "downloadTimingsSeconds": timings,
+            "totalAcquisitionSeconds": round(time.monotonic() - source_started, 2),
+            "samplingIntervalHours": 6,
+            "sourceMirror": source,
+            "sourceFallbacksAttempted": [x.split(':', 1)[0] for x in source_errors],
+        }
+
+    detail = " || ".join(source_errors[-4:]) or "No configured ECMWF mirror could be used."
+    raise RuntimeError(f"ECMWF Open Data acquisition failed across configured mirrors ({', '.join(ecmwf_sources())}): {detail}")
 
 
 def noaa_url(day, cycle, forecast_hour, lat, lon):
@@ -449,12 +469,20 @@ class Hrefs(HTMLParser):
                 self.values.append(href)
 
 def dwd_listing(url):
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
-    with urllib.request.urlopen(req, timeout=25) as response:
-        html = response.read(2_000_000).decode('utf-8', 'replace')
-    parser = Hrefs()
-    parser.feed(html)
-    return parser.values
+    last_error = None
+    for attempt in range(1, 3):
+        req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html,*/*'})
+        try:
+            with urllib.request.urlopen(req, timeout=18) as response:
+                html = response.read(2_000_000).decode('utf-8', 'replace')
+            parser = Hrefs()
+            parser.feed(html)
+            return parser.values
+        except Exception as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(attempt)
+    raise RuntimeError(f'DWD directory listing failed for {url}: {type(last_error).__name__}: {last_error}')
 
 def dwd_run_dirs(param):
     url = f'{DWD_ROOT}/p/{param}/r/'
@@ -473,77 +501,108 @@ def dwd_steps(param, run):
     hrefs = dwd_listing(url)
     steps = {}
     for href in hrefs:
-        match = re.fullmatch(r'PT(\d{3})H(\d{2})M\.grib2', href)
+        filename = urllib.parse.unquote(href.rstrip('/').split('/')[-1])
+        match = re.fullmatch(r'PT(\d{3})H(\d{2})M\.grib2', filename)
         if match:
             hour = int(match.group(1)) + int(match.group(2)) / 60
             if hour.is_integer():
-                steps[int(hour)] = url + href
+                steps[int(hour)] = urllib.parse.urljoin(url, href)
     return steps
 
 def dwd(lat, lon, tmp):
     started = time.time()
     params = {'T_2M':'temperature', 'TOT_PREC':'precipitation', 'U_10M':'u_wind', 'V_10M':'v_wind'}
-    run_sets = {p:set(dwd_run_dirs(p)) for p in params}
+    # Directory listings are independent; fetch them concurrently to avoid
+    # serially spending the network timeout on four index pages.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        run_lists = list(pool.map(dwd_run_dirs, params))
+    run_sets = {param:set(runs) for param, runs in zip(params, run_lists)}
     common = set.intersection(*run_sets.values()) if run_sets else set()
     if not common:
-        raise RuntimeError('DWD ICON Global: no common published forecast cycle found for T_2M, TOT_PREC, U_10M and V_10M.')
+        available = {p: sorted(v, reverse=True)[:2] for p, v in run_sets.items()}
+        raise RuntimeError(f'DWD ICON Global: no common published cycle across required variables. Latest directories: {available}')
     run = sorted(common, reverse=True)[0]
-    step_maps = {p:dwd_steps(p,run) for p in params}
-    wanted = list(range(6,121,6))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        step_lists = list(pool.map(lambda param: dwd_steps(param, run), params))
+    step_maps = {param: steps for param, steps in zip(params, step_lists)}
+    wanted = list(range(6, 121, 6))
     common_steps = [h for h in wanted if all(h in step_maps[p] for p in params)]
     if len(common_steps) < 8:
-        raise RuntimeError(f'DWD ICON Global: only {len(common_steps)} common six-hour forecast steps are currently published for run {run}.')
-    jobs = [(p,h,step_maps[p][h]) for p in params for h in common_steps]
-    fields, failures, byte_total = [], [], 0
+        coverage = {p: sorted(set(wanted).intersection(steps)) for p, steps in step_maps.items()}
+        raise RuntimeError(f'DWD ICON Global: only {len(common_steps)} common six-hour steps are published for run {run}; coverage={coverage}')
+
+    jobs = [(param, hour, step_maps[param][hour]) for param in params for hour in common_steps]
+    workers = max(2, min(8, int(os.environ.get('DWD_DOWNLOAD_WORKERS', '6'))))
+    downloaded, failures = [], []
+
     def fetch_one(job):
-        param,hour,url = job
+        param, hour, url = job
         target = Path(tmp) / f'dwd_{param}_{hour:03d}.grib2'
-        size = http_grib(url,target,timeout=55)
-        decoded = decode(str(target),lat,lon)
-        if not decoded:
-            raise RuntimeError(f'{param} +{hour}h returned no decodable GRIB field.')
-        return param,hour,size,decoded
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {pool.submit(fetch_one,job):job for job in jobs}
+        size = http_grib(url, target, timeout=35)
+        return param, hour, str(target), size
+
+    # Download concurrently, but decode sequentially. DWD ICON Global files
+    # contain large native-grid fields; sequential decoding limits peak RAM on
+    # small Render instances while still reducing network wall time.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(fetch_one, job): job for job in jobs}
         for future in concurrent.futures.as_completed(futures):
             job = futures[future]
             try:
-                param,hour,size,decoded = future.result()
-                byte_total += size
-                for field in decoded:
-                    # DWD v1 parameter directory is authoritative; normalize
-                    # local parameter aliases to the common aggregation names.
-                    if param == 'T_2M':
-                        field['shortName'] = '2t'
-                        field['level'] = 2
-                    elif param == 'TOT_PREC':
-                        field['shortName'] = 'tot_prec'
-                    elif param == 'U_10M':
-                        field['shortName'] = '10u'
-                        field['level'] = 10
-                    elif param == 'V_10M':
-                        field['shortName'] = '10v'
-                        field['level'] = 10
-                    fields.append(field)
+                downloaded.append(future.result())
             except Exception as exc:
-                failures.append(f'{job[0]} +{job[1]}h: {exc}')
+                failures.append(f'{job[0]} +{job[1]}h: {type(exc).__name__}: {exc}')
+
+    fields, byte_total = [], sum(item[3] for item in downloaded)
+    decode_failures = 0
+    for param, hour, target, size in sorted(downloaded, key=lambda item: (item[0], item[1])):
+        try:
+            decoded = decode(target, lat, lon)
+            if not decoded:
+                raise RuntimeError('downloaded GRIB2 file contained no decodable point fields')
+            byte_total += size
+            for field in decoded:
+                # DWD v1 parameter directory is authoritative; normalize its
+                # local aliases before shared aggregation.
+                if param == 'T_2M':
+                    field['shortName'] = '2t'
+                    field['level'] = 2
+                elif param == 'TOT_PREC':
+                    field['shortName'] = 'tot_prec'
+                elif param == 'U_10M':
+                    field['shortName'] = '10u'
+                    field['level'] = 10
+                elif param == 'V_10M':
+                    field['shortName'] = '10v'
+                    field['level'] = 10
+                fields.append(field)
+        except Exception as exc:
+            decode_failures += 1
+            failures.append(f'{param} +{hour}h decode: {type(exc).__name__}: {exc}')
+
     daily = aggregate(fields)
     if not daily:
-        detail = '; '.join(failures[:4])
+        detail = '; '.join(failures[:5])
         raise RuntimeError('DWD ICON Global files were retrieved but no valid daily point forecast could be formed.' + (f' {detail}' if detail else ''))
+    missing_hours = sorted({int(match.group(1)) for item in failures if (match := re.search(r'\+(\d+)h', item))})
     return {
-        'run': run.replace('T',' ') + 'Z',
+        'run': run.replace('T', ' ') + 'Z',
         'daily': daily,
         'fieldCount': len(fields),
-        'downloadedForecastFiles': len(jobs)-len(failures),
+        'downloadedForecastFiles': len(downloaded),
+        'decodedForecastFiles': len(downloaded) - decode_failures,
         'requestedForecastFiles': len(jobs),
-        'missingForecastHours': sorted({int(re.search(r'\+(\d+)h',x).group(1)) for x in failures if re.search(r'\+(\d+)h',x)}),
-        'coverageComplete': not failures and len(common_steps)==len(wanted),
+        'missingForecastHours': missing_hours,
+        'coverageComplete': not failures and len(common_steps) == len(wanted),
         'samplingIntervalHours': 6,
         'downloadBytes': byte_total,
-        'totalAcquisitionSeconds': round(time.time()-started,2),
-        'sourceGrid': 'DWD ICON Global native unstructured triangular grid; nearest grid-cell sampling'
+        'totalAcquisitionSeconds': round(time.time() - started, 2),
+        'downloadConcurrency': workers,
+        'sourceGrid': 'DWD ICON Global native unstructured triangular grid; nearest grid-cell sampling',
+        'downloadFailures': failures[:12],
     }
+
 
 def main():
     if len(sys.argv) != 4:
