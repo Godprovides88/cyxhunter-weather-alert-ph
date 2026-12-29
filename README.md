@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.16
+# CYXHUNTER WEATHER ALERT PH — v1.3.17
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -451,3 +451,16 @@ Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-me
 - NOAA GFS, ENSO RONI/MEI v2/ONI integration, the two-model consensus minimum, seasonal outlook, primary dashboard design, and free-data-only policy are retained.
 
 ECMWF Open Data mirrors are documented by ECMWF and are subject to the same open-data terms and attribution requirements. DWD Open Data remains attributed under its applicable CC BY 4.0 terms.
+
+
+## v1.3.17 — targeted model acquisition diagnostics
+
+- Bound each ECMWF Open Data mirror attempt independently (default 65 seconds, capped at 70) so a stalled AWS replica can fail over to the official ECMWF portal before the outer adapter deadline.
+- Emit stage-level ECMWF and DWD progress diagnostics to adapter stderr.
+- Expose DWD run discovery, forecast-step discovery, download, decode, concurrency, and failure details when acquisition completes.
+- Use a bounded two-attempt, 20-second per-file DWD download policy to prevent repeated long retries from consuming the entire adapter window.
+- Correct DWD downloaded-byte accounting so each file is counted once.
+- Report enabled models separately from configured models; the disabled JMA adapter is no longer included in `requestedModels`.
+- Preserve direct official-source GRIB2 acquisition, six-hour sampling, the two-independent-model consensus gate, and existing dashboard presentation.
+
+Validation is offline only. Live ECMWF mirror availability and DWD download performance must be verified after deployment using `/api/consensus` diagnostics.

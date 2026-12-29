@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import tempfile
+import time
 from pathlib import Path
 
 p = Path(__file__).with_name('fetch_and_sample.py')
@@ -13,6 +14,7 @@ spec.loader.exec_module(m)
 # ECMWF defaults to the public AWS replica, then official portal fallback.
 old_sources = os.environ.pop('ECMWF_SOURCES', None)
 assert m.ecmwf_sources() == ['aws', 'ecmwf']
+assert m.ecmwf_source_timeout_seconds() == 65
 os.environ['ECMWF_SOURCES'] = 'ecmwf,aws,ecmwf,invalid'
 assert m.ecmwf_sources() == ['ecmwf', 'aws']
 os.environ['ECMWF_SOURCES'] = 'invalid'
@@ -51,7 +53,7 @@ class FakeClient:
         self.source = source
     def retrieve(self, **kwargs):
         if self.source == 'aws':
-            raise OSError('simulated mirror connection failure')
+            time.sleep(0.08)
         Path(kwargs['target']).write_bytes(b'GRIB' + b'1' * 120)
 package = types.ModuleType('ecmwf')
 package.__path__ = []
@@ -62,6 +64,13 @@ sys.modules['ecmwf.opendata'] = submodule
 old_sources_env = os.environ.get('ECMWF_SOURCES')
 os.environ['ECMWF_SOURCES'] = 'aws,ecmwf'
 original_decode, original_aggregate = m.decode, m.aggregate
+original_interrupt_after = m.interrupt_after
+from contextlib import contextmanager
+@contextmanager
+def short_deadline(seconds, label):
+    with original_interrupt_after(0.02, label):
+        yield
+m.interrupt_after = short_deadline
 m.decode = lambda path, lat, lon: [{'shortName': 'mock', 'value': 1.0}]
 m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0}]
 with tempfile.TemporaryDirectory() as tmp:
@@ -69,7 +78,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert result['sourceMirror'] == 'ecmwf'
     assert result['sourceFallbacksAttempted'] == ['aws/thermodynamics']
     assert len(result['downloads']) == 2
+    assert result['sourceFallbacksAttempted'] == ['aws/thermodynamics']
 m.decode, m.aggregate = original_decode, original_aggregate
+m.interrupt_after = original_interrupt_after
 if old_sources_env is None:
     os.environ.pop('ECMWF_SOURCES', None)
 else:
@@ -85,7 +96,7 @@ original_run_dirs, original_steps = m.dwd_run_dirs, m.dwd_steps
 original_http, original_decode, original_aggregate = m.http_grib, m.decode, m.aggregate
 m.dwd_run_dirs = lambda param: [run]
 m.dwd_steps = lambda param, selected_run: {h: f'https://example.invalid/{param}/{h}.grib2' for h in range(6, 121, 6)}
-def fake_http(url, target, timeout=35):
+def fake_http(url, target, timeout=35, attempts=3):
     Path(target).write_bytes(b'GRIB' + b'0' * 120)
     return 124
 def fake_decode(path, lat, lon):
@@ -100,8 +111,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert result['decodedForecastFiles'] == 80
     assert result['coverageComplete'] is True
     assert result['downloadConcurrency'] == 6
+    assert result['downloadBytes'] == 80 * 124
+    assert result['downloadSeconds'] >= 0
+    assert result['decodeSeconds'] >= 0
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps = original_run_dirs, original_steps
 m.http_grib, m.decode, m.aggregate = original_http, original_decode, original_aggregate
 
-print('PASS: ECMWF official mirror ordering and failover, DWD GRIB step URL parsing and 80-file bounded acquisition orchestration.')
+print('PASS: ECMWF timed-out mirror failover, DWD GRIB step URL parsing, and 80-file bounded acquisition orchestration.')
