@@ -8,7 +8,7 @@ A standalone Philippine weather and climate monitoring website built with Node.j
 - Daily rainfall forecast and calculated 24-hour, 72-hour, 5-, 7-, 10- and 15-day accumulation totals
 - 7-, 10- and 15-day rainfall chart views
 - 16-day daily high/low temperature trend and apparent temperature display
-- ENSO screening using NOAA CPC Oceanic Niño Index (ONI) data
+- ENSO monitoring using NOAA CPC Relative Oceanic Niño Index (RONI), with NOAA PSL MEI v2 and legacy ONI supporting data
 - Seasonal model guidance through Open-Meteo Seasonal API (ECMWF SEAS5 where available), aggregated to monthly summaries (up to 7 months)
 - Location search through Open-Meteo geocoding and browser geolocation
 - Clickable OpenStreetMap map to select a forecast point
@@ -42,7 +42,9 @@ Open `http://localhost:3000`.
 - Weather forecast: Open-Meteo Forecast API — https://open-meteo.com/en/docs
 - Seasonal model: Open-Meteo Seasonal API — https://open-meteo.com/en/docs/seasonal-forecast-api
 - Geocoding: Open-Meteo Geocoding API — https://open-meteo.com/en/docs/geocoding-api
-- ENSO: NOAA CPC ONI — https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
+- ENSO primary: NOAA CPC RONI — https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt
+- ENSO supporting: NOAA PSL MEI v2 — https://psl.noaa.gov/data/correlation/meiv2.data
+- ENSO historical: NOAA CPC legacy ONI — https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
 - Official Philippine advisories: PAGASA — https://www.pagasa.dost.gov.ph/
 - Map tiles: OpenStreetMap — https://www.openstreetmap.org/copyright
 
@@ -407,6 +409,16 @@ Docker image builds and live upstream retrieval must be verified on the separate
 - The existing weather forecast, ENSO monitor, astronomical calculations, direct model adapters, and automatic version synchronization are retained.
 
 Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-meteo.com/en/docs/seasonal-forecast-api. The service documents a 36 km grid, 51 ensemble members, up to seven months of SEAS5 guidance, and warns that data are not bias-corrected for precise local conditions.
+
+## v1.3.14 — NOAA ENSO source resilience
+
+- Replaces legacy ONI-only ENSO monitoring with NOAA CPC RONI as the primary monitoring index.
+- Adds NOAA PSL MEI v2 as a supporting multivariate indicator and retains legacy ONI for historical comparison.
+- Parses each source according to its own published text-table layout; missing sentinels are rejected rather than treated as values.
+- Keeps indices separate and does not average RONI, MEI v2 and ONI.
+- Requires five consecutive overlapping RONI seasons at or beyond ±0.5°C before showing the corresponding episode-threshold status.
+- Adds independent source status, retrieval errors, quality warnings and a 45-day stale-cache window.
+- Updates the ENSO panel and source attribution; existing `/api/enso` route and application layout are retained.
 
 ## v1.3.13 seasonal outlook presentation
 - Seasonal charts use only the monthly dates returned by the Open-Meteo Seasonal API; no additional months are fabricated.

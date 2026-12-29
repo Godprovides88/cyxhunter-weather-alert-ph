@@ -1,12 +1,12 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.13",
-  "description": "Philippine weather dashboard with synchronized version labels, bounded parallel GRIB2 model acquisition, request coalescing, forecast quality validation and seasonal outlook comparison and grid-point transparency",
+  "version": "1.3.14",
+  "description": "Philippine weather dashboard with validated NOAA RONI ENSO monitoring, MEI v2 support, synchronized version labels, GRIB2 model acquisition and seasonal outlook validation",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_seasonal_validation.js"
+    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_seasonal_validation.js && node scripts/test_enso.js"
   },
   "engines": {
     "node": ">=20"

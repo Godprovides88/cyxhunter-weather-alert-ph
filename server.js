@@ -6,6 +6,7 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const APP_VERSION = require('./package.json').version;
+const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -14,7 +15,7 @@ const inFlight = new Map();
 const cooldowns = new Map();
 const USER_AGENT = process.env.WEATHER_USER_AGENT || `CYXHUNTER WEATHER ALERT PH/${APP_VERSION} (public weather dashboard; configure WEATHER_USER_AGENT with a real contact)`;
 const TTL = { weather: 15*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
-const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 7*24*60*60*1000 };
+const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 45*24*60*60*1000 };
 
 function withMeta(data, meta) { return { ...data, _meta: meta }; }
 function retryDelay(response) {
@@ -299,51 +300,71 @@ app.get('/api/seasonal',async(req,res)=>{
   }
 });
 
-// NOAA ONI is plain text. Cache its parsed result and share simultaneous requests.
+// NOAA RONI is the primary ENSO monitoring index. MEI v2 and legacy ONI
+// are retrieved independently as supporting/historical context; they are not averaged.
 let ensoCache=null, ensoInFlight=null;
+const ENSO_SOURCES = {
+  roni: 'https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt',
+  meiV2: 'https://psl.noaa.gov/data/correlation/meiv2.data',
+  oni: 'https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt'
+};
+async function fetchEnsoText(url) {
+  const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':'text/plain,*/*'},signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  const text=await response.text();
+  if(text.length>2_000_000)throw new Error('Source response exceeded the 2 MB safety limit.');
+  return text;
+}
 async function getEnso() {
   if(ensoCache && Date.now()-ensoCache.time<TTL.enso)return ensoCache.data;
   if(ensoInFlight)return ensoInFlight;
   ensoInFlight=(async()=>{
-    try {
-      const response=await fetch('https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt',{
-        headers:{'User-Agent':USER_AGENT},signal:AbortSignal.timeout(15000)
-      });
-      if(!response.ok)throw new Error(`NOAA CPC returned ${response.status}`);
-      const text=await response.text();
-      const rows=text.split(/\r?\n/).map(line=>line.trim().split(/\s+/))
-        .filter(parts=>parts.length>=9&&/^\d{4}$/.test(parts[0]));
-      const names=['DJF','JFM','FMA','MAM','AMJ','MJJ','JJA','JAS','ASO','SON','OND','NDJ'];
-      const all=rows.flatMap(parts=>names.map((period,i)=>{
-        const raw=parts[i+1];
-        if(raw===undefined||raw.trim()==='')return null;
-        const value=Number(raw);
-        // NOAA uses negative sentinel values (for example -99.9) for missing data.
-        return Number.isFinite(value)&&value>=-5&&value<=5?{year:Number(parts[0]),period,value}:null;
-      }).filter(Boolean));
-      const recent=all.slice(-5),latest=all.at(-1)||null;
-      let signal='ENSO data unavailable';
-      if(latest){
-        if(recent.length===5&&recent.every(x=>x.value>=0.5))signal='Sustained warm (El Niño) signal';
-        else if(recent.length===5&&recent.every(x=>x.value<=-0.5))signal='Sustained cold (La Niña) signal';
-        else if(latest.value>=0.5)signal='Warm ENSO conditions';
-        else if(latest.value<=-0.5)signal='Cool ENSO conditions';
-        else signal='Neutral ENSO conditions';
-      }
-      const data={source:'NOAA Climate Prediction Center Oceanic Niño Index (ONI)',latest,recent,signal,status:latest?'available':'unavailable',
-        fetchedAt:new Date().toISOString(),
-        caveat:'This ONI screening is an informational indicator, not an official PAGASA ENSO advisory. Official episode declarations consider sustained overlapping-season thresholds and other atmospheric evidence.'};
-      ensoCache={time:Date.now(),data};return data;
-    } catch(e) {
-      if(ensoCache)return {...ensoCache.data,stale:true};
-      throw e;
-    } finally {ensoInFlight=null;}
-  })();
+    const specs=[
+      ['roni',ENSO_SOURCES.roni,parseRoni],
+      ['meiV2',ENSO_SOURCES.meiV2,parseMeiV2],
+      ['oni',ENSO_SOURCES.oni,parseOni]
+    ];
+    const settled=await Promise.allSettled(specs.map(async([key,url,parser])=>({key,url,records:parser(await fetchEnsoText(url))})));
+    const results={};
+    settled.forEach((result,i)=>{
+      const [key,url]=specs[i];
+      results[key]=result.status==='fulfilled'
+        ? {ok:true,url,records:result.value.records,error:null}
+        : {ok:false,url,records:[],error:String(result.reason?.message||result.reason||'Unknown source error')};
+    });
+    const roni=results.roni.ok?results.roni.records:[];
+    const mei=results.meiV2.ok?results.meiV2.records:[];
+    const oni=results.oni.ok?results.oni.records:[];
+    const primary=classifyRoni(roni);
+    const now=new Date().toISOString();
+    const data={
+      source:'NOAA Climate Prediction Center Relative Oceanic Niño Index (RONI)',
+      latest:primary.latest||null,
+      recent:primary.recent||[],
+      signal:primary.signal,
+      status:primary.status,
+      classification:primary.classification,
+      supporting:{
+        mei_v2:{source:'NOAA Physical Sciences Laboratory',latest:mei.at(-1)||null,recent:mei.slice(-6),status:results.meiV2.ok?'available':'unavailable',error:results.meiV2.error},
+        legacy_oni:{source:'NOAA Climate Prediction Center legacy Oceanic Niño Index',latest:oni.at(-1)||null,recent:oni.slice(-6),status:results.oni.ok?'available':'unavailable',error:results.oni.error}
+      },
+      sources:Object.entries(results).map(([key,value])=>({id:key,url:value.url,status:value.ok?'available':'unavailable',records:value.records.length,error:value.error})),
+      quality:{status:results.roni.ok?'validated':'unavailable',primarySource:'RONI',warnings:results.roni.ok?[]:[`Primary RONI retrieval or validation failed: ${results.roni.error}`]},
+      fetchedAt:now,
+      caveat:'RONI is NOAA CPC’s official ENSO monitoring index. A warm/cool signal is not by itself an official episode declaration: the index threshold must persist for five consecutive overlapping 3-month seasons. MEI v2 and legacy ONI are supporting context only and are not averaged. This is informational monitoring, not an official PAGASA ENSO advisory.'
+    };
+    if(results.roni.ok){ensoCache={time:Date.now(),data};return data;}
+    if(ensoCache && Date.now()-ensoCache.time<STALE.enso){
+      return {...ensoCache.data,stale:true,quality:{...ensoCache.data.quality,status:'stale',warnings:[...ensoCache.data.quality.warnings,'Latest RONI retrieval failed; serving previously validated cached data.']},sourceErrors:data.sources,fetchedAt:ensoCache.data.fetchedAt};
+    }
+    // Return a useful diagnostic payload rather than an opaque 502 or fabricated neutral state.
+    return data;
+  })().finally(()=>{ensoInFlight=null;});
   return ensoInFlight;
 }
 app.get('/api/enso',async(_req,res)=>{
   try {res.json(await getEnso());}
-  catch(e){res.status(502).json({error:'NOAA ENSO index could not be retrieved.',detail:e.message});}
+  catch(e){res.status(502).json({error:'ENSO data sources could not be processed.',detail:e.message});}
 });
 
 // Direct-source GRIB2 acquisition and point sampling. A model is counted only
