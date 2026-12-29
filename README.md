@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.20
+# CYXHUNTER WEATHER ALERT PH — v1.3.21
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -441,7 +441,7 @@ Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-me
 
 ## v1.3.16 — direct model acquisition resilience
 
-- ECMWF IFS acquisition now tries the official AWS Open Data replica first and falls back to the official ECMWF Open Data portal. The source order is configurable with `ECMWF_SOURCES`; supported client sources are `aws`, `ecmwf`, `google`, and `azure`. The default is `aws,ecmwf`.
+- ECMWF IFS acquisition now tries the official AWS Open Data replica first and falls back to the official ECMWF Open Data portal. The source order is configurable with `ECMWF_SOURCES`; supported client sources are `aws`, `ecmwf`, `google`, and `azure`. The v1.3.21 default is `aws,google,azure,ecmwf`.
 - ECMWF mirror fallback does not combine different models or fabricate values; a model is accepted only after both parameter groups download, decode, and produce daily point fields.
 - DWD ICON Global directory discovery now retries transient listing errors, discovers parameter cycles and forecast steps concurrently, and reports latest available directories when no common run exists. Its four required variables and 6-hourly steps through 120 hours are retained.
 - DWD ICON forecast files (up to 80 per cycle) are downloaded with bounded concurrency (default six workers, configurable with `DWD_DOWNLOAD_WORKERS`) and decoded sequentially to limit peak memory on small instances. Six-hourly sampling and the existing four-variable requirements are preserved.
@@ -455,7 +455,7 @@ ECMWF Open Data mirrors are documented by ECMWF and are subject to the same open
 
 ## v1.3.17 — targeted model acquisition diagnostics
 
-- Bound each ECMWF Open Data mirror attempt independently (default 65 seconds, capped at 70) so a stalled AWS replica can fail over to the official ECMWF portal before the outer adapter deadline.
+- Bound each ECMWF Open Data mirror attempt independently (v1.3.21 default 32 seconds, capped at 38) so a stalled replica can fail over across the official AWS, Google Cloud, Azure and ECMWF portal sources within the outer adapter deadline.
 - Emit stage-level ECMWF and DWD progress diagnostics to adapter stderr.
 - Expose DWD run discovery, forecast-step discovery, download, decode, concurrency, and failure details when acquisition completes.
 - Use a bounded two-attempt, 20-second per-file DWD download policy to prevent repeated long retries from consuming the entire adapter window.
@@ -491,9 +491,9 @@ After deploying, check `/api/diagnostics/ecmwf` first. All Python probes, includ
 Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report all probes successful and identify `/opt/venv/bin/python`. Offline checks cannot prove that the Render image was built from the intended Dockerfile or that upstream forecast downloads are available.
 
 
-## v1.3.20 targeted model-acquisition repair
+## v1.3.21 targeted acquisition and grid-sampling repair
 
-- ECMWF Open Data now tries the official ECMWF portal before the AWS replica and allows a bounded 125-second mirror acquisition window (configurable with `ECMWF_SOURCE_TIMEOUT_SECONDS`, capped at 135 seconds). The adapter-level deadline remains authoritative.
-- GRIB2 point sampling now tries ecCodes' native nearest-point API before coordinate-array sampling. This supports native unstructured grids such as DWD ICON Global when computed `latitudes`/`longitudes` arrays are unavailable.
-- Point-sampling failures include the GRIB grid type and both lookup failure details to make future diagnosis specific rather than reporting an ambiguous missing key.
-- NOAA GFS, ENSO, seasonal outlook, dashboard providers, two-independent-model consensus minimum, and JMA disabled status remain unchanged.
+- DWD ICON native unstructured grids now use the ecCodes generic GRIB iterator as a fallback when computed `latitudes`/`longitudes` arrays are unavailable. The sampler scans valid iterator points and selects the geographically nearest point; it does not synthesize or interpolate missing values.
+- Each decoded field records its sampling method and selected point coordinates for audit. Regular-grid coordinate-array sampling remains preferred.
+- ECMWF Open Data failover now defaults to `aws,google,azure,ecmwf`, with a bounded 32-second per-mirror budget (configurable through `ECMWF_SOURCE_TIMEOUT_SECONDS`, clamped to 20–38 seconds). `ECMWF_SOURCES` can override the source order.
+- These changes are offline-tested only. Live DWD iterator compatibility/performance and ECMWF mirror availability must be confirmed from the deployed `/api/consensus` response. The minimum two-independent-model consensus rule is unchanged.

@@ -104,19 +104,56 @@ def safe_get(gid, key, default=None):
         return default
 
 
-def decode(path, lat, lon):
-    """Decode a point from regular and native unstructured GRIB grids.
+def sample_grib_point(gid, eccodes, lat, lon):
+    """Sample the closest valid grid point, including ecCodes iterator grids.
 
-    DWD ICON Global uses an unstructured grid. Some ecCodes builds do not
-    expose its coordinates through the computed `latitudes`/`longitudes`
-    arrays, so use ecCodes' native nearest-point iterator first and retain the
-    array-based path as a compatibility fallback for other grid definitions.
+    Regular-grid coordinate arrays are preferred. Native unstructured grids may
+    not expose the computed `latitudes`/`longitudes` keys or nearest-neighbour
+    API; the ecCodes iterator is the supported generic fallback for those grids.
     """
+    try:
+        lats = eccodes.codes_get_array(gid, 'latitudes')
+        lons = eccodes.codes_get_array(gid, 'longitudes')
+        values = eccodes.codes_get_array(gid, 'values')
+        if len(values) and len(lats) == len(lons) == len(values):
+            index = nearest(lats, lons, lat, lon)
+            return float(values[index]), float(lats[index]), float(lons[index]), 'coordinate_arrays'
+    except Exception:
+        pass
+
+    iterator_new = getattr(eccodes, 'codes_grib_iterator_new', None)
+    iterator_next = getattr(eccodes, 'codes_grib_iterator_next', None)
+    iterator_delete = getattr(eccodes, 'codes_grib_iterator_delete', None)
+    if not (iterator_new and iterator_next and iterator_delete):
+        raise RuntimeError('grid has no usable coordinate arrays and ecCodes iterator API is unavailable')
+    iterator = iterator_new(gid, 0)
+    best = None
+    try:
+        while True:
+            item = iterator_next(iterator)
+            if not item:
+                break
+            point_lat, point_lon, point_value = item
+            if point_value is None:
+                continue
+            point_lat, point_lon, point_value = float(point_lat), float(point_lon), float(point_value)
+            if not all(math.isfinite(v) for v in (point_lat, point_lon, point_value)) or abs(point_value) > 1e30:
+                continue
+            dlon = ((point_lon - lon + 180.0) % 360.0) - 180.0
+            distance = (point_lat - lat) ** 2 + (math.cos(math.radians(lat)) * dlon) ** 2
+            if best is None or distance < best[0]:
+                best = (distance, point_value, point_lat, point_lon)
+    finally:
+        iterator_delete(iterator)
+    if best is None:
+        raise RuntimeError('ecCodes iterator returned no valid grid points')
+    return best[1], best[2], best[3], 'iterator_nearest'
+
+
+def decode(path, lat, lon):
     eccodes = load_eccodes()
     codes_grib_new_from_file = eccodes.codes_grib_new_from_file
-    codes_get_array = eccodes.codes_get_array
     codes_release = eccodes.codes_release
-    find_nearest = getattr(eccodes, 'codes_grib_find_nearest', None)
     decoded = []
     with open(path, 'rb') as stream:
         while True:
@@ -124,39 +161,7 @@ def decode(path, lat, lon):
             if gid is None:
                 break
             try:
-                value = None
-                nearest_error = None
-                if callable(find_nearest):
-                    try:
-                        points = find_nearest(gid, float(lat), float(lon))
-                        if points:
-                            point = points[0]
-                            if isinstance(point, dict):
-                                value = point.get('value')
-                            else:
-                                value = getattr(point, 'value', None)
-                            if value is None:
-                                try:
-                                    value = point['value']
-                                except (TypeError, KeyError, IndexError):
-                                    pass
-                    except Exception as exc:
-                        nearest_error = f'{type(exc).__name__}: {exc}'
-                if value is None:
-                    try:
-                        lats = codes_get_array(gid, 'latitudes')
-                        lons = codes_get_array(gid, 'longitudes')
-                        values = codes_get_array(gid, 'values')
-                        if len(values):
-                            index = nearest(lats, lons, lat, lon)
-                            value = float(values[index])
-                    except Exception as exc:
-                        grid_type = safe_get(gid, 'gridType', 'unknown')
-                        detail = f'nearest-point lookup: {nearest_error}; coordinate-array lookup: {type(exc).__name__}: {exc}'
-                        raise RuntimeError(f'point sampling failed for gridType={grid_type}: {detail}') from exc
-                if value is None:
-                    continue
-                value = float(value)
+                value, point_lat, point_lon, sampling_method = sample_grib_point(gid, eccodes, lat, lon)
                 if not math.isfinite(value) or abs(value) > 1e30:
                     value = None
                 decoded.append({
@@ -164,6 +169,9 @@ def decode(path, lat, lon):
                     'paramId': safe_get(gid, 'paramId'),
                     'units': safe_get(gid, 'units'),
                     'value': value,
+                    'sampleLatitude': point_lat,
+                    'sampleLongitude': point_lon,
+                    'samplingMethod': sampling_method,
                     'validityDate': safe_get(gid, 'validityDate'),
                     'validityTime': safe_get(gid, 'validityTime', 0),
                     'startStep': safe_get(gid, 'startStep'),
@@ -313,7 +321,7 @@ def aggregate(fields):
 
 def ecmwf_sources():
     """Return configured official ECMWF Open Data mirrors in fallback order."""
-    raw = os.environ.get('ECMWF_SOURCES', 'ecmwf,aws')
+    raw = os.environ.get('ECMWF_SOURCES', 'aws,google,azure,ecmwf')
     allowed = {'aws', 'ecmwf', 'google', 'azure'}
     sources = []
     for item in raw.split(','):
@@ -321,17 +329,17 @@ def ecmwf_sources():
         if source in allowed and source not in sources:
             sources.append(source)
     if not sources:
-        raise RuntimeError('ECMWF_SOURCES contains no supported source. Use aws,ecmwf,google,or azure.')
+        raise RuntimeError('ECMWF_SOURCES contains no supported source. Use aws,google,azure,ecmwf.')
     return sources
 
 
 def ecmwf_source_timeout_seconds():
     """Bound each mirror attempt so a stalled mirror cannot block failover."""
     try:
-        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '125'))
+        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '32'))
     except (TypeError, ValueError):
-        configured = 125
-    return max(25, min(135, configured))
+        configured = 32
+    return max(20, min(38, configured))
 
 
 @contextlib.contextmanager
@@ -358,9 +366,8 @@ def adapter_log(message):
 
 
 def ecmwf(lat, lon, tmp):
-    # Split the four required parameters into two requests. Try ECMWF's public
-    # AWS replica first, then the official ECMWF portal. Both are the same
-    # CC-BY-4.0 open-data subset; this is source failover, not model blending.
+    # Split required parameters into two requests and try bounded official mirrors.
+    # Mirrors carry the same ECMWF open-data model, so failover is not model blending.
     groups = [
         ("thermodynamics", ["2t", "tp"]),
         ("wind", ["10u", "10v"]),
@@ -693,7 +700,8 @@ def dwd(lat, lon, tmp):
         'downloadSeconds': download_seconds,
         'decodeSeconds': decode_seconds,
         'downloadConcurrency': workers,
-        'sourceGrid': 'DWD ICON Global native unstructured triangular grid; nearest grid-cell sampling',
+        'sourceGrid': 'DWD ICON Global native unstructured grid; ecCodes iterator nearest-point sampling when coordinate arrays are unavailable',
+        'pointSamplingMethods': sorted({field.get('samplingMethod', 'coordinate_arrays') for field in fields}),
         'downloadFailures': failures[:12],
     }
 

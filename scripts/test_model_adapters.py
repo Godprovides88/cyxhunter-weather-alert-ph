@@ -11,10 +11,10 @@ spec = importlib.util.spec_from_file_location('fetch_and_sample_adapters', p)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
-# ECMWF defaults to the public AWS replica, then official portal fallback.
+# ECMWF defaults to bounded failover across official mirrors.
 old_sources = os.environ.pop('ECMWF_SOURCES', None)
-assert m.ecmwf_sources() == ['ecmwf', 'aws']
-assert m.ecmwf_source_timeout_seconds() == 125
+assert m.ecmwf_sources() == ['aws', 'google', 'azure', 'ecmwf']
+assert m.ecmwf_source_timeout_seconds() == 32
 os.environ['ECMWF_SOURCES'] = 'ecmwf,aws,ecmwf,invalid'
 assert m.ecmwf_sources() == ['ecmwf', 'aws']
 os.environ['ECMWF_SOURCES'] = 'invalid'
