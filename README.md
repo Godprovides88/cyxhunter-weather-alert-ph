@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.4
+# CYXHUNTER WEATHER ALERT PH — v1.3.15
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -427,3 +427,13 @@ Seasonal source: Open-Meteo Seasonal Forecast API (ECMWF SEAS5), https://open-me
 - API metadata distinguishes requested coordinates from the returned SEAS5 grid-point coordinates.
 - The seasonal note displays the retrieval timestamp, grid resolution, data-quality status and area-scale/non-bias-corrected limitation.
 - Temperature and rainfall anomalies remain model-relative guidance, not official PAGASA forecasts.
+
+
+## v1.3.15 — ENSO classification accuracy fix
+
+- Corrects RONI persistence counting: the counter now includes only chronologically adjacent seasons that continuously meet the same warm or cool ±0.5°C threshold. Neutral seasons, opposite-sign values, missing seasons and gaps break the run.
+- Sorts RONI records chronologically before identifying the latest season and evaluating persistence.
+- Changes status wording to describe RONI threshold persistence without presenting the automated screen as an official El Niño/La Niña declaration.
+- Fixes legacy NOAA ONI parsing for the published `SEAS YR TOTAL ANOM` row format and reads the fourth-column anomaly.
+- Adds regression coverage for long historical records, threshold breaks, neutral latest values, cold runs and the NOAA ONI table format.
+- Preserves NOAA RONI as primary, MEI v2 as supporting context, the existing `/api/enso` route, website layout, and free-data-only design.

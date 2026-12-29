@@ -3,7 +3,7 @@ const server=fs.readFileSync('server.js','utf8');
 const client=fs.readFileSync('public/app.js','utf8');
 const pkg=require('../package.json');
 const assert=require('assert');
-assert.equal(pkg.version,'1.3.14');
+assert.equal(pkg.version,'1.3.15');
 assert.match(server,/MODEL_TIMEOUT_DEFAULTS = \{ecmwf_ifs:90000,noaa_gfs:150000,dwd_icon:90000\}/);
 assert.match(server,/const CONSENSUS_INFLIGHT = new Map\(\)/);
 assert.match(server,/CONSENSUS_INFLIGHT\.get\(key\)/);
