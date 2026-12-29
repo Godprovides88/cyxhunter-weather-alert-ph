@@ -1,0 +1,35 @@
+
+name: CYXHUNTER Docker Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  docker-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t cyxhunter-weather-alert-ph:test .
+
+      - name: Check Python virtual environment
+        run: |
+          docker run --rm cyxhunter-weather-alert-ph:test \
+            /opt/venv/bin/python --version
+
+      - name: Check Python dependencies
+        run: |
+          docker run --rm cyxhunter-weather-alert-ph:test \
+            /opt/venv/bin/python -c \
+            "import eccodes, ecmwflibs; from ecmwf.opendata import Client; print('ALL ECMWF DEPENDENCIES OK')"
+
+      - name: Check native ecCodes library
+        run: |
+          docker run --rm cyxhunter-weather-alert-ph:test \
+            sh -c "ldconfig -p | grep libeccodes.so.0"
