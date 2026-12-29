@@ -3,10 +3,15 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const path = require('path');
+const fsSync = require('fs');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const APP_VERSION = require('./package.json').version;
-const PYTHON_BIN = process.env.PYTHON_BIN || '/usr/bin/python3';
+// Prefer the interpreter provisioned and smoke-tested by the Docker image.
+// A stale Render environment variable must not silently route adapters back
+// to the system Python, which may not contain ECMWF/eccodes dependencies.
+const VENV_PYTHON = '/opt/venv/bin/python';
+const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
@@ -170,11 +175,19 @@ app.get('/api/diagnostics/ecmwf',async(_req,res)=>{
       results.push({name:probe.name,ok:true,exitCode:0,signal:null,stdout:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()});
     }catch(e){results.push({name:probe.name,ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,stdout:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()});}
   }
-  let linker={ok:false,output:'ldd unavailable'};
-  try{const out=await execFileAsync('ldd',['/usr/lib/x86_64-linux-gnu/libeccodes.so.0'],{timeout:10000,maxBuffer:256*1024,env});linker={ok:true,output:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()};}
-  catch(e){linker={ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,output:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()};}
+  let linker={ok:false,output:'ldconfig unavailable',libraryPath:null};
+  try{
+    const cache=await execFileAsync('ldconfig',['-p'],{timeout:10000,maxBuffer:256*1024,env});
+    const matches=String(cache.stdout||'').split(/\r?\n/).map(line=>line.match(/libeccodes\.so\.0\s+\([^)]*\)\s+=>\s+(\S+)/)).filter(Boolean);
+    if(!matches.length){linker={ok:false,output:'libeccodes.so.0 was not found in the dynamic linker cache.',libraryPath:null};}
+    else{
+      const libraryPath=matches[0][1];
+      const out=await execFileAsync('ldd',[libraryPath],{timeout:10000,maxBuffer:256*1024,env});
+      linker={ok:true,libraryPath,output:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()};
+    }
+  }catch(e){linker={ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,libraryPath:null,output:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()};}
   const allOk=results.every(x=>x.ok)&&linker.ok&&!/not found/i.test(linker.output);
-  res.status(200).json({ok:allOk,appVersion:APP_VERSION,diagnostic:'ECMWF native-library and Python import checks',runtime:'docker',pythonProbes:results,nativeLibrary:{path:'/usr/lib/x86_64-linux-gnu/libeccodes.so.0',linker},note:'Each import runs in an isolated process. A nonzero exit code or signal identifies a process-level failure.'});
+  res.status(200).json({ok:allOk,appVersion:APP_VERSION,diagnostic:'ECMWF native-library and Python import checks',runtime:'docker',pythonExecutable:PYTHON_BIN,pythonProbes:results,nativeLibrary:{name:'libeccodes.so.0',linker},note:'Each import runs in an isolated process. The diagnostic selects the Docker virtual environment when present and discovers the native ecCodes library through the dynamic linker cache.'});
 });
 
 // US Naval Observatory public API: location-specific rise/set and noon illumination,

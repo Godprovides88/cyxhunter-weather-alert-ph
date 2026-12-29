@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.18
+# CYXHUNTER WEATHER ALERT PH — v1.3.19
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -478,3 +478,14 @@ Validation is offline only. Live ECMWF mirror availability and DWD download perf
 ### Deployment validation
 
 After deploying, check `/api/diagnostics/ecmwf` first. All Python probes, including `ecmwf_opendata_client`, should pass. Then check `/api/consensus?lat=14.5995&lon=120.9842`. A successful health endpoint alone does not establish that any model downloaded forecast data.
+
+
+## v1.3.19 — enforce verified Python runtime and native ecCodes discovery
+
+- Prefer `/opt/venv/bin/python` whenever the Docker virtual environment exists, even if a stale Render `PYTHON_BIN` environment override points to `/usr/bin/python3`.
+- Use the same selected interpreter for ECMWF diagnostics and all GRIB2 adapters.
+- Discover `libeccodes.so.0` through `ldconfig -p` instead of assuming one fixed filesystem path; run `ldd` against the discovered library.
+- Install the ecCodes data definitions package and strengthen Docker build-time checks for the native library, Python ecCodes bindings, `ecmwflibs`, and the ECMWF Open Data client.
+- Keep staged ECMWF/NOAA then DWD acquisition, current dashboard presentation, free official data sources, ENSO integration, and the two-independent-model consensus requirement unchanged.
+
+Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report all probes successful and identify `/opt/venv/bin/python`. Offline checks cannot prove that the Render image was built from the intended Dockerfile or that upstream forecast downloads are available.
