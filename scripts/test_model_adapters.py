@@ -89,7 +89,7 @@ sys.modules.pop('ecmwf.opendata', None)
 sys.modules.pop('ecmwf', None)
 
 # Exercise DWD orchestration without network or ecCodes: all four parameters,
-# twenty six-hour forecast steps, bounded downloads, sequential decode.
+# twelve six-hour forecast steps, bounded downloads, sequential decode.
 params = ['T_2M', 'TOT_PREC', 'U_10M', 'V_10M']
 run = '2026-12-28T18:00'
 original_run_dirs, original_steps = m.dwd_run_dirs, m.dwd_steps
@@ -106,16 +106,16 @@ m.decode = fake_decode
 m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0, 'temperature_sample_count': 4, 'wind_sample_count': 4}]
 with tempfile.TemporaryDirectory() as tmp:
     result = m.dwd(14.6, 121.0, tmp)
-    assert result['requestedForecastFiles'] == 80
-    assert result['downloadedForecastFiles'] == 80
-    assert result['decodedForecastFiles'] == 80
+    assert result['requestedForecastFiles'] == 48
+    assert result['downloadedForecastFiles'] == 48
+    assert result['decodedForecastFiles'] == 48
     assert result['coverageComplete'] is True
     assert result['downloadConcurrency'] == 6
-    assert result['downloadBytes'] == 80 * 124
+    assert result['downloadBytes'] == 48 * 124
     assert result['downloadSeconds'] >= 0
     assert result['decodeSeconds'] >= 0
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps = original_run_dirs, original_steps
 m.http_grib, m.decode, m.aggregate = original_http, original_decode, original_aggregate
 
-print('PASS: ECMWF mirror failover, DWD GRIB step URL parsing, and 80-file bounded acquisition orchestration.')
+print('PASS: ECMWF mirror failover, DWD GRIB step URL parsing, and 48-file bounded acquisition orchestration.')

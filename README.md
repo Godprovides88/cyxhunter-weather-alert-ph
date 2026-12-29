@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.22
+# CYXHUNTER WEATHER ALERT PH — v1.3.23
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -506,3 +506,12 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - Added MET Norway rate-limit cooldown handling and bounded exponential backoff when the provider does not supply `Retry-After`.
 - Added frontend request-generation guards so delayed weather, seasonal, and multi-model responses for an earlier selected location cannot overwrite the latest location's display.
 - Kept the existing free providers and direct GRIB2 model pipeline. No Windy integration or paid API dependency was added.
+
+
+## v1.3.23 — Direct model acquisition repair
+
+- Convert MET Norway forecast timestamps to Asia/Manila before exposing them to the dashboard.
+- Expose the selected Python interpreter in health diagnostics to help identify Docker runtime dependency mismatches.
+- Prioritize a configurable 72-hour direct GRIB2 acquisition window by default to reduce NOAA/DWD file volume; set DIRECT_FORECAST_MAX_HOUR up to 120 when longer coverage is validated.
+- Increase bounded ECMWF/NOAA adapter deadlines and permit DWD up to the existing 300-second hard cap.
+- Preserve the two-independent-model minimum for consensus and keep unavailable models explicitly unavailable.

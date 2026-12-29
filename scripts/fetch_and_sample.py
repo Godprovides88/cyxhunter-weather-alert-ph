@@ -53,7 +53,10 @@ def load_eccodes():
 UA = os.environ.get('WEATHER_USER_AGENT', 'CYXHUNTER WEATHER ALERT PH (weather data client)')
 UTC = dt.timezone.utc
 MANILA = dt.timezone(dt.timedelta(hours=8))
-FORECAST_HOURS = tuple(range(6, 121, 6))
+# Prioritize a reliable five-day operational window; longer ranges can be
+# enabled explicitly after the source pipeline is stable.
+FORECAST_MAX_HOUR = max(24, min(120, int(os.environ.get('DIRECT_FORECAST_MAX_HOUR', '72'))))
+FORECAST_HOURS = tuple(range(6, FORECAST_MAX_HOUR + 1, 6))
 
 
 def http_grib(url, target, timeout=35, attempts=3):
@@ -612,7 +615,7 @@ def dwd(lat, lon, tmp):
     step_discovery_seconds = round(time.monotonic() - started, 2) - run_discovery_seconds
     adapter_log(f'DWD stage=forecast-step-discovery finished elapsedSeconds={step_discovery_seconds} stepCounts=' + json.dumps({p: len(v) for p, v in zip(params, step_lists)}))
     step_maps = {param: steps for param, steps in zip(params, step_lists)}
-    wanted = list(range(6, 121, 6))
+    wanted = list(FORECAST_HOURS)
     common_steps = [h for h in wanted if all(h in step_maps[p] for p in params)]
     if len(common_steps) < 8:
         coverage = {p: sorted(set(wanted).intersection(steps)) for p, steps in step_maps.items()}
@@ -701,6 +704,7 @@ def dwd(lat, lon, tmp):
         'decodeSeconds': decode_seconds,
         'downloadConcurrency': workers,
         'sourceGrid': 'DWD ICON Global native unstructured grid; ecCodes iterator nearest-point sampling when coordinate arrays are unavailable',
+        'forecastWindowHours': FORECAST_MAX_HOUR,
         'pointSamplingMethods': sorted({field.get('samplingMethod', 'coordinate_arrays') for field in fields}),
         'downloadFailures': failures[:12],
     }

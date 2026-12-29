@@ -98,6 +98,11 @@ function metSymbolToWmo(symbol='') {
 function metLocalDate(iso) {
   return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));
 }
+function metLocalDateTime(iso) {
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso));
+  const values=Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
+}
 function normalizeMetNorway(payload) {
   const series=payload?.properties?.timeseries||[];
   if(!series.length) throw new Error('MET Norway returned no forecast time series.');
@@ -147,7 +152,7 @@ function normalizeMetNorway(payload) {
     const date=metLocalDate(point.item.time), code=metSymbolToWmo(point.symbol);
     const interval=acceptedByStart.get(point.start);
     const hourlyAmount=interval?Number((interval.amount/((interval.end-interval.start)/3600000)).toFixed(3)):null;
-    hourly.time.push(point.item.time.slice(0,16));
+    hourly.time.push(metLocalDateTime(point.item.time));
     hourly.temperature_2m.push(Number.isFinite(point.temp)?point.temp:null);
     hourly.apparent_temperature.push(null);
     hourly.precipitation_probability.push(null);
@@ -177,7 +182,7 @@ function normalizeMetNorway(payload) {
     daily.et0_fao_evapotranspiration.push(null);
   }
   const now=Date.now();let ci=0,best=Infinity;
-  hourly.time.forEach((t,i)=>{const delta=Math.abs(new Date(t).getTime()-now);if(delta<best){best=delta;ci=i;}});
+  hourly.time.forEach((t,i)=>{const delta=Math.abs(Date.parse(`${t}:00+08:00`)-now);if(delta<best){best=delta;ci=i;}});
   const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:null,is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:null,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:null};
   return {latitude:payload.geometry?.coordinates?.[1],longitude:payload.geometry?.coordinates?.[0],timezone:'Asia/Manila',current,hourly,daily,_quality:{precipitationIntervals:intervals.length,precipitationMethod:'non-overlapping interval totals allocated by local-day overlap',apparentTemperature:'not supplied; omitted rather than copied from air temperature'}};
 }
@@ -213,7 +218,7 @@ function validCoords(lat,lon) {
 }
 app.get('/api/health',(_req,res)=>res.json({
   ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:APP_VERSION,runtime:'docker',decoder:'ecCodes',
-  time:new Date().toISOString(),cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
+  time:new Date().toISOString(),pythonExecutable:PYTHON_BIN,cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
 }));
 
 app.get('/api/decoder-health',async(_req,res)=>{
@@ -452,7 +457,7 @@ const crypto = require('crypto');
 const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
-const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:150000,noaa_gfs:150000,dwd_icon:270000};
+const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:300000};
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},

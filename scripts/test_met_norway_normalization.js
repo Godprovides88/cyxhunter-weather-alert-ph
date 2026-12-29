@@ -20,7 +20,7 @@ const context = {
   }
 };
 vm.createContext(context);
-vm.runInContext(extract('metLocalDate', 'function normalizeMetNorway') + '\n' +
+vm.runInContext(extract('metLocalDate', 'function metLocalDateTime') + '\n' + extract('metLocalDateTime', 'function normalizeMetNorway') + '\n' +
   extract('normalizeMetNorway', 'async function fetchMetNorway'), context);
 const payload = {
   geometry:{coordinates:[121,14.6]},
@@ -34,6 +34,7 @@ const result=context.normalizeMetNorway(payload);
 assert.deepEqual(Array.from(result.daily.time), ['2026-12-29','2026-12-30']);
 assert.equal(result.daily.precipitation_sum[0], 4); // 2 mm + 1/6 of the 6-hour interval
 assert.equal(result.daily.precipitation_sum[1], 11); // remaining 5/6 + next 1-hour interval
+assert.equal(result.hourly.time[0], '2026-12-29T22:00');
 assert.equal(result.current.apparent_temperature, null);
 assert.ok(result.hourly.apparent_temperature.every(x => x === null));
 assert.equal(result._quality.precipitationIntervals, 3);
