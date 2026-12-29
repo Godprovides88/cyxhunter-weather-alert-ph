@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.17
+# CYXHUNTER WEATHER ALERT PH — v1.3.18
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -464,3 +464,17 @@ ECMWF Open Data mirrors are documented by ECMWF and are subject to the same open
 - Preserve direct official-source GRIB2 acquisition, six-hour sampling, the two-independent-model consensus gate, and existing dashboard presentation.
 
 Validation is offline only. Live ECMWF mirror availability and DWD download performance must be verified after deployment using `/api/consensus` diagnostics.
+
+
+## v1.3.18 — Python runtime and staged model acquisition
+
+- Installs ECMWF Open Data into a dedicated `/opt/venv` using the same interpreter invoked by the Node service; the venv retains access to the system ecCodes bindings. The Docker build now fails early if `ecmwf.opendata.Client` or ecCodes cannot be imported.
+- Routes adapter execution and ECMWF diagnostics through the configured `PYTHON_BIN` runtime.
+- Acquires ECMWF IFS and NOAA GFS first, then starts DWD ICON Global. This avoids running DWD's large full-grid download batch at the same time as NOAA's smaller acquisition.
+- Extends the DWD adapter deadline to 270 seconds (bounded by a 300-second server maximum) to allow the observed 80-file workload to finish and decode.
+- Extends the dashboard request wait to 450 seconds and reports the staged acquisition timings.
+- Preserves the existing UI, official-source GRIB2 methodology, NOAA GFS, ECMWF IFS, DWD ICON, ENSO integration, and two-independent-model minimum for consensus. JMA remains disabled.
+
+### Deployment validation
+
+After deploying, check `/api/diagnostics/ecmwf` first. All Python probes, including `ecmwf_opendata_client`, should pass. Then check `/api/consensus?lat=14.5995&lon=120.9842`. A successful health endpoint alone does not establish that any model downloaded forecast data.

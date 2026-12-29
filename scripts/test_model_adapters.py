@@ -118,4 +118,4 @@ with tempfile.TemporaryDirectory() as tmp:
 m.dwd_run_dirs, m.dwd_steps = original_run_dirs, original_steps
 m.http_grib, m.decode, m.aggregate = original_http, original_decode, original_aggregate
 
-print('PASS: ECMWF timed-out mirror failover, DWD GRIB step URL parsing, and 80-file bounded acquisition orchestration.')
+print('PASS: ECMWF mirror failover, DWD GRIB step URL parsing, and 80-file bounded acquisition orchestration.')

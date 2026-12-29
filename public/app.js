@@ -232,7 +232,7 @@ async function loadConsensus(){
   const requestStarted=Date.now();
   const progressTimer=setInterval(()=>{const seconds=Math.floor((Date.now()-requestStarted)/1000);if(seconds>=15){$('consensusMeta').textContent=`Independent model sources are still responding · ${seconds}s elapsed. Each source has its own timeout; the regular weather forecast remains available.`;}},1000);
   try{
-    const d=await getJSON(`/api/consensus?lat=${state.lat}&lon=${state.lon}`,{timeoutMs:230000});
+    const d=await getJSON(`/api/consensus?lat=${state.lat}&lon=${state.lon}`,{timeoutMs:450000});
     $('consensusCount').textContent=`${d.summary.availableModels}/${d.summary.requestedModels}`;
     status.textContent=d.summary.consensusLabel;
     $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · acquisition ${(Number(d.acquisitionElapsedMs||0)/1000).toFixed(1)}s · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;

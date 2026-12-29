@@ -6,6 +6,7 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const APP_VERSION = require('./package.json').version;
+const PYTHON_BIN = process.env.PYTHON_BIN || '/usr/bin/python3';
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
@@ -148,7 +149,7 @@ app.get('/api/health',(_req,res)=>res.json({
 }));
 
 app.get('/api/decoder-health',async(_req,res)=>{
-  try{const {stdout}=await execFileAsync('grib_ls',['-V'],{timeout:5000});res.json({ok:true,decoder:'ecCodes',version:stdout.trim(),python:'/usr/bin/python3',grib2:true});}
+  try{const {stdout}=await execFileAsync('grib_ls',['-V'],{timeout:5000});res.json({ok:true,decoder:'ecCodes',version:stdout.trim(),python:PYTHON_BIN,grib2:true});}
   catch(e){res.status(503).json({ok:false,decoder:'ecCodes',error:e.message});}
 });
 
@@ -165,7 +166,7 @@ app.get('/api/diagnostics/ecmwf',async(_req,res)=>{
   ];
   const results=[];
   for(const probe of probes){
-    try{const out=await execFileAsync('/usr/bin/python3',['-X','faulthandler','-c',probe.code],{timeout:20000,maxBuffer:256*1024,env});
+    try{const out=await execFileAsync(PYTHON_BIN,['-X','faulthandler','-c',probe.code],{timeout:20000,maxBuffer:256*1024,env});
       results.push({name:probe.name,ok:true,exitCode:0,signal:null,stdout:String(out.stdout||'').trim(),stderr:String(out.stderr||'').trim()});
     }catch(e){results.push({name:probe.name,ok:false,exitCode:Number.isInteger(e.code)?e.code:null,signal:e.signal||null,stdout:String(e.stdout||'').trim(),stderr:String(e.stderr||e.message||'').trim()});}
   }
@@ -375,7 +376,7 @@ const crypto = require('crypto');
 const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
-const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:150000,noaa_gfs:150000,dwd_icon:180000};
+const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:150000,noaa_gfs:150000,dwd_icon:270000};
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
@@ -389,9 +390,9 @@ async function runGribAdapter(model, lat, lon) {
   let stdout='',stderr='';
   const startedAt=Date.now();
   const timeoutEnv=model.id==='ecmwf_ifs'?'ECMWF_ADAPTER_TIMEOUT_MS':model.id==='dwd_icon'?'DWD_ADAPTER_TIMEOUT_MS':'NOAA_ADAPTER_TIMEOUT_MS';
-  const timeoutMs=Math.max(30000,Math.min(180000,Number(process.env[timeoutEnv]||MODEL_TIMEOUT_DEFAULTS[model.id]||120000)));
+  const timeoutMs=Math.max(30000,Math.min(300000,Number(process.env[timeoutEnv]||MODEL_TIMEOUT_DEFAULTS[model.id]||120000)));
   try {
-    ({stdout,stderr}=await execFileAsync('/usr/bin/python3',[
+    ({stdout,stderr}=await execFileAsync(PYTHON_BIN,[
       path.join(__dirname,'scripts','fetch_and_sample.py'),model.id,String(lat),String(lon)
     ],{
       // Keep the dashboard responsive when an upstream model is rate-limited.
@@ -523,18 +524,31 @@ function assessConsensusQuality(models, daily) {
 
 async function buildConsensusResponse(lat,lon){
   const acquisitionStartedAt=Date.now();
-  const models=await Promise.all(DIRECT_MODELS.map(async m=>{
-    if(!m.enabled)return {...m,status:'disabled',daily:null,error:'JMA public GRIB2 access, Philippine coverage and reuse terms are not yet verified.'};
+  const acquireOne=async m=>{
     try {const data=await runGribAdapter(m,lat,lon);return {...m,status:'available',daily:data.daily,adapterDiagnostics:data.adapterDiagnostics,run:data.run,decoder:data.decoder,fieldCount:data.fieldCount,samplingIntervalHours:data.samplingIntervalHours,downloadedForecastFiles:data.downloadedForecastFiles,decodedForecastFiles:data.decodedForecastFiles,requestedForecastFiles:data.requestedForecastFiles,missingForecastHours:data.missingForecastHours,coverageComplete:data.coverageComplete,sourceGrid:data.sourceGrid,sourceMirror:data.sourceMirror,sourceFallbacksAttempted:data.sourceFallbacksAttempted,downloadConcurrency:data.downloadConcurrency,downloadFailures:data.downloadFailures,downloadBytes:data.downloadBytes,downloads:data.downloads,downloadTimingsSeconds:data.downloadTimingsSeconds,totalAcquisitionSeconds:data.totalAcquisitionSeconds,runDiscoverySeconds:data.runDiscoverySeconds,stepDiscoverySeconds:data.stepDiscoverySeconds,downloadSeconds:data.downloadSeconds,decodeSeconds:data.decodeSeconds,cache:data.cache};}
     catch(e){return {...m,status:'unavailable',daily:null,error:e.message,adapterDiagnostics:e.adapterDiagnostics||null};}
-  }));
+  };
+  // NOAA and ECMWF are acquired first. DWD's many full-grid files are deferred
+  // until these smaller adapters finish, preventing DWD network/CPU load from
+  // starving the NOAA download process on constrained containers.
+  const firstStage=Date.now();
+  const fastModels=DIRECT_MODELS.filter(m=>m.enabled&&m.id!=='dwd_icon');
+  const fastResults=await Promise.all(fastModels.map(acquireOne));
+  const firstStageElapsedMs=Date.now()-firstStage;
+  const dwdModel=DIRECT_MODELS.find(m=>m.id==='dwd_icon'&&m.enabled);
+  const dwdStarted=Date.now();
+  const dwdResult=dwdModel?await acquireOne(dwdModel):null;
+  const dwdElapsedMs=Date.now()-dwdStarted;
+  const resultById=new Map(fastResults.map(m=>[m.id,m]));
+  if(dwdResult)resultById.set(dwdResult.id,dwdResult);
+  const models=DIRECT_MODELS.map(m=>m.enabled?(resultById.get(m.id)||{...m,status:'unavailable',daily:null,error:'Model acquisition was not completed.'}):{...m,status:'disabled',daily:null,error:'JMA public GRIB2 access, Philippine coverage and reuse terms are not yet verified.'});
   const available=models.filter(m=>m.status==='available');
   const consensus=buildConsensus(available);
   const quality=assessConsensusQuality(models,consensus.daily);
   const enough=consensus.sharedVariableCount>0;
   const productionReady=enough&&quality.productionReady;
   const consensusLabel=!enough?(available.length===1?'Single-model forecast; no consensus':'No validated direct model data'):quality.status==='review_required'?'Multi-model consensus · QA review required':quality.status==='insufficient_model_data'?'Insufficient model data':quality.status==='incomplete_data'?'Multi-model consensus · incomplete data':quality.status==='watch'?'Multi-model consensus · quality watch':'Multi-model consensus';
-  return {location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},acquisitionElapsedMs:Date.now()-acquisitionStartedAt,generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.filter(m=>m.enabled).length,configuredModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD ICON Global is attempted from the DWD v1 Open Data tree on its native unstructured grid; only successfully downloaded and decoded point samples are included.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. JMA remains disabled pending public-access, coverage and reuse verification. DWD source attribution is required under CC BY 4.0.'};
+  return {location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},acquisitionElapsedMs:Date.now()-acquisitionStartedAt,acquisitionSchedule:{stages:[{name:'ECMWF IFS + NOAA GFS',elapsedMs:firstStageElapsedMs},{name:'DWD ICON',elapsedMs:dwdElapsedMs}],note:'DWD full-grid acquisition starts after ECMWF and NOAA finish to reduce resource contention.'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.filter(m=>m.enabled).length,configuredModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD ICON Global is attempted from the DWD v1 Open Data tree on its native unstructured grid; only successfully downloaded and decoded point samples are included.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. JMA remains disabled pending public-access, coverage and reuse verification. DWD source attribution is required under CC BY 4.0.'};
 }
 
 app.get('/api/consensus',async(req,res)=>{

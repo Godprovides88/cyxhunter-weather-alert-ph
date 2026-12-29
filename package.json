@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.17",
-  "description": "Philippine weather dashboard with resilient ECMWF Open Data mirror fallback, instrumented DWD ICON GRIB2 acquisition and bounded ECMWF mirror failover, validated NOAA ENSO monitoring, and direct multi-model consensus",
+  "version": "1.3.18",
+  "description": "Philippine weather dashboard with verified isolated ECMWF Open Data Python environment, staged model acquisition and extended DWD GRIB2 diagnostics, validated NOAA ENSO monitoring, and direct multi-model consensus",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
