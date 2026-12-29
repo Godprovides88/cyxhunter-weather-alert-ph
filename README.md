@@ -505,3 +505,12 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - Each decoded field records its sampling method and selected point coordinates for audit. Regular-grid coordinate-array sampling remains preferred.
 - ECMWF Open Data failover now defaults to `aws,google,azure,ecmwf`, with a bounded 32-second per-mirror budget (configurable through `ECMWF_SOURCE_TIMEOUT_SECONDS`, clamped to 20–38 seconds). `ECMWF_SOURCES` can override the source order.
 - These changes are offline-tested only. Live DWD iterator compatibility/performance and ECMWF mirror availability must be confirmed from the deployed `/api/consensus` response. The minimum two-independent-model consensus rule is unchanged.
+
+
+## v1.3.23 runtime repair
+
+- Install the Python `eccodes` wheel explicitly into `/opt/venv` rather than relying only on Debian system-site packages.
+- Keep ECMWF Open Data client in the same virtual environment.
+- Test Python ecCodes bindings independently from the optional `grib_ls` command-line utility.
+- Expose Python executable, version and module path in the candidate source audit.
+- ECCC GDPS and NOAA AIGFS remain audit-only candidates and are not counted in operational consensus.

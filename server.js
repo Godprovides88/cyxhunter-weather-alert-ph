@@ -154,8 +154,20 @@ app.get('/api/health',(_req,res)=>res.json({
 }));
 
 app.get('/api/decoder-health',async(_req,res)=>{
-  try{const {stdout}=await execFileAsync('grib_ls',['-V'],{timeout:5000});res.json({ok:true,decoder:'ecCodes',version:stdout.trim(),python:PYTHON_BIN,grib2:true});}
-  catch(e){res.status(503).json({ok:false,decoder:'ecCodes',error:e.message});}
+  let python={ok:false,executable:PYTHON_BIN,error:null,version:null,modulePath:null};
+  let cli={available:false,version:null,error:null};
+  try{
+    const probe=await execFileAsync(PYTHON_BIN,['-c',"import sys,eccodes; print(sys.executable); print(eccodes.codes_get_api_version()); print(eccodes.__file__)"],{timeout:15000,maxBuffer:128*1024});
+    const lines=String(probe.stdout||'').trim().split(/\\r?\\n/);
+    python={ok:true,executable:lines[0]||PYTHON_BIN,version:lines[1]||null,modulePath:lines[2]||null};
+  }catch(e){python.error=String(e.stderr||e.message||e).trim().slice(0,1200);}
+  try{
+    const out=await execFileAsync('grib_ls',['-V'],{timeout:5000,maxBuffer:64*1024});
+    cli={available:true,version:String(out.stdout||'').trim(),error:null};
+  }catch(e){cli={available:false,version:null,error:String(e.message||e).trim()};}
+  const ok=python.ok;
+  res.status(ok?200:503).json({ok,decoder:'ecCodes',python,commandLine:cli,grib2:python.ok,
+    note:cli.available?'Python bindings and command-line utility checked separately.':'Python bindings are authoritative; grib_ls is an optional command-line utility.'});
 });
 
 // Run each native-library import in its own Python process so a segmentation

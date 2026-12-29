@@ -49,7 +49,12 @@ def inspect_grib(path, source):
     try:
         import eccodes
     except Exception as exc:
-        return {"ok": False, "error": f"ecCodes unavailable: {exc}"}
+        return {"ok": False, "error": f"ecCodes unavailable: {type(exc).__name__}: {exc}",
+                "pythonExecutable": sys.executable, "pythonVersion": sys.version,
+                "sysPath": sys.path, "eccodesModuleCandidates": [
+                    "/usr/lib/python3/dist-packages/eccodes",
+                    "/opt/venv/lib/python3.11/site-packages/eccodes"
+                ]}
     messages = []
     with open(path, "rb") as f:
         while len(messages) < 100:
@@ -155,8 +160,15 @@ def audit_aigfs():
 
 def main():
     started = time.monotonic()
+    runtime = {"pythonExecutable": sys.executable, "pythonVersion": sys.version.split()[0]}
+    try:
+        import eccodes
+        runtime["eccodesVersion"] = str(eccodes.codes_get_api_version())
+        runtime["eccodesModulePath"] = str(eccodes.__file__)
+    except Exception as exc:
+        runtime["eccodesImportError"] = f"{type(exc).__name__}: {exc}"
     result = {
-        "ok": True, "auditOnly": True,
+        "ok": True, "auditOnly": True, "runtime": runtime,
         "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
         "location": {"latitude": LAT, "longitude": LON, "label": "Manila test point"},
         "sources": [audit_gdps(), audit_aigfs()],
