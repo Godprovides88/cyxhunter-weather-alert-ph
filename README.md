@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.19
+# CYXHUNTER WEATHER ALERT PH — v1.3.20
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -489,3 +489,11 @@ After deploying, check `/api/diagnostics/ecmwf` first. All Python probes, includ
 - Keep staged ECMWF/NOAA then DWD acquisition, current dashboard presentation, free official data sources, ENSO integration, and the two-independent-model consensus requirement unchanged.
 
 Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report all probes successful and identify `/opt/venv/bin/python`. Offline checks cannot prove that the Render image was built from the intended Dockerfile or that upstream forecast downloads are available.
+
+
+## v1.3.20 targeted model-acquisition repair
+
+- ECMWF Open Data now tries the official ECMWF portal before the AWS replica and allows a bounded 125-second mirror acquisition window (configurable with `ECMWF_SOURCE_TIMEOUT_SECONDS`, capped at 135 seconds). The adapter-level deadline remains authoritative.
+- GRIB2 point sampling now tries ecCodes' native nearest-point API before coordinate-array sampling. This supports native unstructured grids such as DWD ICON Global when computed `latitudes`/`longitudes` arrays are unavailable.
+- Point-sampling failures include the GRIB grid type and both lookup failure details to make future diagnosis specific rather than reporting an ambiguous missing key.
+- NOAA GFS, ENSO, seasonal outlook, dashboard providers, two-independent-model consensus minimum, and JMA disabled status remain unchanged.

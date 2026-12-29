@@ -105,11 +105,18 @@ def safe_get(gid, key, default=None):
 
 
 def decode(path, lat, lon):
+    """Decode a point from regular and native unstructured GRIB grids.
+
+    DWD ICON Global uses an unstructured grid. Some ecCodes builds do not
+    expose its coordinates through the computed `latitudes`/`longitudes`
+    arrays, so use ecCodes' native nearest-point iterator first and retain the
+    array-based path as a compatibility fallback for other grid definitions.
+    """
     eccodes = load_eccodes()
     codes_grib_new_from_file = eccodes.codes_grib_new_from_file
-    codes_get = eccodes.codes_get
     codes_get_array = eccodes.codes_get_array
     codes_release = eccodes.codes_release
+    find_nearest = getattr(eccodes, 'codes_grib_find_nearest', None)
     decoded = []
     with open(path, 'rb') as stream:
         while True:
@@ -117,13 +124,39 @@ def decode(path, lat, lon):
             if gid is None:
                 break
             try:
-                lats = codes_get_array(gid, 'latitudes')
-                lons = codes_get_array(gid, 'longitudes')
-                values = codes_get_array(gid, 'values')
-                if not len(values):
+                value = None
+                nearest_error = None
+                if callable(find_nearest):
+                    try:
+                        points = find_nearest(gid, float(lat), float(lon))
+                        if points:
+                            point = points[0]
+                            if isinstance(point, dict):
+                                value = point.get('value')
+                            else:
+                                value = getattr(point, 'value', None)
+                            if value is None:
+                                try:
+                                    value = point['value']
+                                except (TypeError, KeyError, IndexError):
+                                    pass
+                    except Exception as exc:
+                        nearest_error = f'{type(exc).__name__}: {exc}'
+                if value is None:
+                    try:
+                        lats = codes_get_array(gid, 'latitudes')
+                        lons = codes_get_array(gid, 'longitudes')
+                        values = codes_get_array(gid, 'values')
+                        if len(values):
+                            index = nearest(lats, lons, lat, lon)
+                            value = float(values[index])
+                    except Exception as exc:
+                        grid_type = safe_get(gid, 'gridType', 'unknown')
+                        detail = f'nearest-point lookup: {nearest_error}; coordinate-array lookup: {type(exc).__name__}: {exc}'
+                        raise RuntimeError(f'point sampling failed for gridType={grid_type}: {detail}') from exc
+                if value is None:
                     continue
-                index = nearest(lats, lons, lat, lon)
-                value = float(values[index])
+                value = float(value)
                 if not math.isfinite(value) or abs(value) > 1e30:
                     value = None
                 decoded.append({
@@ -280,7 +313,7 @@ def aggregate(fields):
 
 def ecmwf_sources():
     """Return configured official ECMWF Open Data mirrors in fallback order."""
-    raw = os.environ.get('ECMWF_SOURCES', 'aws,ecmwf')
+    raw = os.environ.get('ECMWF_SOURCES', 'ecmwf,aws')
     allowed = {'aws', 'ecmwf', 'google', 'azure'}
     sources = []
     for item in raw.split(','):
@@ -295,10 +328,10 @@ def ecmwf_sources():
 def ecmwf_source_timeout_seconds():
     """Bound each mirror attempt so a stalled mirror cannot block failover."""
     try:
-        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '65'))
+        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '125'))
     except (TypeError, ValueError):
-        configured = 65
-    return max(25, min(70, configured))
+        configured = 125
+    return max(25, min(135, configured))
 
 
 @contextlib.contextmanager

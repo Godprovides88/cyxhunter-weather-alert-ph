@@ -13,8 +13,8 @@ spec.loader.exec_module(m)
 
 # ECMWF defaults to the public AWS replica, then official portal fallback.
 old_sources = os.environ.pop('ECMWF_SOURCES', None)
-assert m.ecmwf_sources() == ['aws', 'ecmwf']
-assert m.ecmwf_source_timeout_seconds() == 65
+assert m.ecmwf_sources() == ['ecmwf', 'aws']
+assert m.ecmwf_source_timeout_seconds() == 125
 os.environ['ECMWF_SOURCES'] = 'ecmwf,aws,ecmwf,invalid'
 assert m.ecmwf_sources() == ['ecmwf', 'aws']
 os.environ['ECMWF_SOURCES'] = 'invalid'
