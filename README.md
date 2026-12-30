@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.30
+# CYXHUNTER WEATHER ALERT PH — v1.3.31
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -572,7 +572,7 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Preserves PAGASA public bulletin extraction and optional authorized TenDay API integration.
 
 
-## v1.3.30 – Provider data added to direct model comparison
+## v1.3.31 – Provider data added to direct model comparison
 
 - Added a separate daily forecast table for the active dashboard weather provider inside Direct model forecast comparison.
 - Displays provider daily high and low temperature, precipitation and maximum wind alongside the direct GRIB2 model consensus table.
@@ -580,3 +580,8 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Keeps PAGASA official bulletins and observations in the official advisory layer rather than averaging bulletin text with numerical forecasts.
 - Refreshes the provider reference table when the dashboard forecast or selected location changes.
 - Corrected the unavailable model-count placeholder to show three configured direct numerical models.
+
+
+## v1.3.31 model diagnostics
+
+Per-model status now exposes retrieval duration, decoded/requested file coverage, missing forecast steps, timeout state, and sample counts. The comparison panel surfaces concise file-coverage and missing-step details. These diagnostics explain source failures without claiming that unavailable models have been repaired; only validated model output contributes to consensus.
