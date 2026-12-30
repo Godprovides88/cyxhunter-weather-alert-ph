@@ -1,12 +1,12 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.32",
-  "description": "Philippine unified weather intelligence dashboard with optimized ECMWF failover, extended DWD processing window, validated numerical consensus, provider forecasts, and PAGASA official bulletins",
+  "version": "1.3.33",
+  "description": "Philippine unified weather intelligence dashboard with optimized ECMWF failover, extended DWD processing window, validated numerical consensus, provider forecasts, and numerical model readiness",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && python3 scripts/test_model_adapters.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_met_norway_normalization.js && node scripts/test_seasonal_validation.js && node scripts/test_enso.js && node scripts/test_pagasa_parser.js && node scripts/test_unified_sources.js"
+    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && python3 scripts/test_model_adapters.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_met_norway_normalization.js && node scripts/test_seasonal_validation.js && node scripts/test_enso.js && node scripts/test_unified_sources.js"
   },
   "engines": {
     "node": ">=20"

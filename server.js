@@ -13,7 +13,6 @@ const APP_VERSION = require('./package.json').version;
 const VENV_PYTHON = '/opt/venv/bin/python';
 const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
-const { PAGE_SOURCES, extractPageText } = require('./lib/pagasa');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -219,74 +218,10 @@ function validCoords(lat,lon) {
 }
 app.get('/api/health',(_req,res)=>res.json({
   ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:APP_VERSION,runtime:'docker',decoder:'ecCodes',
-  time:new Date().toISOString(),pythonExecutable:PYTHON_BIN,cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],officialAdvisorySources:['PAGASA'],pagasaTenDayApiConfigured:Boolean(process.env.PAGASA_API_TOKEN),consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
+  time:new Date().toISOString(),pythonExecutable:PYTHON_BIN,cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],pagasaNumericalModels:[{name:'PAGASA-WRF 12 km',status:'not_connected'},{name:'PAGASA-WRF 3 km',status:'not_connected'},{name:'PAGASA Global Spectral Model',status:'not_connected'}],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
 }));
 
 
-const pagasaCache = { time:0, data:null, inFlight:null };
-async function fetchPagasaPage(source) {
-  const response = await fetch(source.url, {
-    headers:{'User-Agent':USER_AGENT,'Accept':'text/html,application/xhtml+xml'},
-    signal:AbortSignal.timeout(12000)
-  });
-  if(!response.ok) throw new Error(`PAGASA page returned HTTP ${response.status}`);
-  const html = await response.text();
-  const text = extractPageText(html);
-  return {id:source.id,title:source.title,url:source.url,kind:source.kind,ok:true,
-    fetchedAt:new Date().toISOString(),text:text.slice(0,2600),contentLength:html.length};
-}
-app.get('/api/pagasa',async(req,res)=>{
-  const now=Date.now();
-  if(pagasaCache.data && now-pagasaCache.time<10*60*1000){
-    return res.json({...pagasaCache.data,_meta:{cached:true,fetchedAt:new Date(pagasaCache.time).toISOString()}});
-  }
-  if(pagasaCache.inFlight){
-    try{return res.json(await pagasaCache.inFlight);}
-    catch(error){return res.status(502).json({ok:false,source:'PAGASA',error:error.message});}
-  }
-  const task=(async()=>{
-    const results=await Promise.all(PAGE_SOURCES.map(async source=>{
-      try{return await fetchPagasaPage(source);}
-      catch(error){return {id:source.id,title:source.title,url:source.url,kind:source.kind,ok:false,error:error.message};}
-    }));
-    let tenDay=null;
-    const token=process.env.PAGASA_API_TOKEN;
-    const municity=String(req.query.municity||'').trim().slice(0,100);
-    if(token && municity){
-      try{
-        const url=new URL('https://tenday.pagasa.dost.gov.ph/api/v1/tenday/current');
-        url.searchParams.set('municity',municity);
-        const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':'application/json','token':token},signal:AbortSignal.timeout(12000)});
-        if(!response.ok) throw new Error(`PAGASA TenDay API returned HTTP ${response.status}`);
-        tenDay=await response.json();
-      }catch(error){tenDay={ok:false,error:error.message};}
-    }
-    const successful=results.filter(x=>x.ok).length;
-    const data={
-      ok:successful>0 || Boolean(tenDay && !tenDay.error),
-      source:'PAGASA',
-      sourceType:'official_public_bulletins',
-      retrievedAt:new Date().toISOString(),
-      status:successful>0?'public_bulletins_available':'public_pages_unavailable',
-      pages:results,
-      tenDayForecast:tenDay,
-      tenDayApi:{configured:Boolean(token),requiresApprovedToken:true,municipality:municity||null},
-      links:{
-        publicObservations:'https://panahon.gov.ph/',
-        products:'https://www.pagasa.dost.gov.ph/products-and-services',
-        tenDayApiDocs:'https://tenday.pagasa.dost.gov.ph/static/media/api-doc.c9cf6abbaa781437ed96.pdf'
-      },
-      note:'PAGASA bulletins are official advisory text, not independent numerical model output. The TenDay forecast API is called only when an approved PAGASA_API_TOKEN is configured.'
-    };
-    return data;
-  })();
-  pagasaCache.inFlight=task;
-  try{
-    const data=await task;pagasaCache.data=data;pagasaCache.time=Date.now();
-    res.json({...data,_meta:{cached:false,fetchedAt:pagasaCache.time}});
-  }catch(error){res.status(502).json({ok:false,source:'PAGASA',error:error.message});}
-  finally{pagasaCache.inFlight=null;}
-});
 
 app.get('/api/decoder-health',async(_req,res)=>{
   try{const {stdout}=await execFileAsync('grib_ls',['-V'],{timeout:5000});res.json({ok:true,decoder:'ecCodes',version:stdout.trim(),python:PYTHON_BIN,grib2:true});}
@@ -525,7 +460,7 @@ const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
 const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:300000};
-const MODEL_DIAGNOSTIC_VERSION = '1.3.32';
+const MODEL_DIAGNOSTIC_VERSION = '1.3.33';
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
