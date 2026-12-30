@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.24
+# CYXHUNTER WEATHER ALERT PH — v1.3.25
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -517,11 +517,13 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - Preserve the two-independent-model minimum for consensus and keep unavailable models explicitly unavailable.
 
 
-## v1.3.24 — ECMWF mirror isolation
+## v1.3.25 — DWD ICON native-grid sampling repair
 
-- ECMWF mirror attempts now run in isolated child processes with a hard per-mirror deadline.
-- A stalled retrieval is terminated before the next official mirror is attempted.
-- Mirror-specific failures are retained in diagnostics; successful mirror data is still validated before use.
-- No model is counted as available unless decoded daily fields are returned.
+- Replaces the unsupported generic ecCodes iterator path for DWD ICON unstructured-grid fields with direct native-cell indexing from DWD's separate CLAT and CLON GRIB coordinate fields.
+- Selects the nearest ICON cell using paired cell-centre coordinates, then reads the forecast value at the identical native-grid index. No synthetic interpolation or coordinate fabrication is performed.
+- Validates CLAT/CLON array lengths, finite coordinates, forecast field grid-size consistency, matching coordinate cycles/steps, and coordinate-file availability before accepting a DWD result.
+- Keeps DWD forecast download coverage and the existing 48 forecast-file workflow separate from the two coordinate files in diagnostics.
+- Preserves the v1.3.24 isolated ECMWF mirror worker and bounded 32-second per-mirror timeout, NOAA GFS, the two-independent-model consensus requirement, the existing dashboard, free official data sources, and Windy exclusion.
+- Offline regression tests cover nearest-cell selection, invalid coordinate arrays, DWD orchestration, and coordinate-file accounting. Live DWD GRIB decoding and model availability must still be confirmed after deployment.
 
-DWD ICON decoding remains under investigation. The current release improves ECMWF failover but does not claim that DWD ICON decoding is repaired.
+DWD ICON publishes native unstructured-grid cell-centre coordinates separately as CLAT and CLON fields. The adapter now uses these source-provided coordinates to select a matching value index in each forecast field.

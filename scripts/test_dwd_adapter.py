@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for DWD v1 directory discovery and URL parsing."""
 import importlib.util
+import tempfile
 from pathlib import Path
 p = Path(__file__).with_name("fetch_and_sample.py")
 spec = importlib.util.spec_from_file_location("fetch_and_sample", p)
@@ -58,3 +59,45 @@ assert method == 'iterator_nearest'
 assert m.ecmwf_sources() == ['aws', 'google', 'azure', 'ecmwf']
 assert 20 <= m.ecmwf_source_timeout_seconds() <= 38
 print('PASS: DWD unstructured-grid iterator sampling fallback and bounded ECMWF mirror list.')
+
+
+# DWD ICON uses separate official CLAT/CLON fields for native unstructured-grid sampling.
+assert m.nearest_grid_index([14.0, 14.6, 15.0], [121.0, 121.0, 121.0], 14.5995, 120.9842) == 1
+try:
+    m.nearest_grid_index([14.0], [121.0, 122.0], 14.6, 121.0)
+    raise AssertionError('Mismatched CLAT/CLON arrays must fail closed')
+except RuntimeError as exc:
+    assert 'different lengths' in str(exc)
+
+# Exercise DWD orchestration offline: 48 forecast files plus two grid-coordinate files.
+original_run_dirs, original_steps = m.dwd_run_dirs, m.dwd_steps
+original_http = m.http_grib
+original_grid_decode, original_field_decode, original_aggregate = m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate
+run = '2026-12-28T18:00'
+m.dwd_run_dirs = lambda param: [run]
+m.dwd_steps = lambda param, selected_run: {h: f'https://example.invalid/{param}/{h}.grib2' for h in range(6, 121, 6)}
+def fake_http(url, target, timeout=35, attempts=3):
+    Path(target).write_bytes(b'GRIB' + b'0' * 120)
+    return 124
+m.http_grib = fake_http
+m.decode_coordinate_values = lambda path: [14.0, 14.6, 15.0] if '_CLAT_' in path else [121.0, 121.0, 121.0]
+m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons: [{
+    'shortName': 'mock', 'value': 1.0, 'sampleLatitude': grid_lats[1],
+    'sampleLongitude': grid_lons[1], 'samplingMethod': 'dwd_clat_clon_index'
+}]
+m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0, 'temperature_sample_count': 4, 'wind_sample_count': 4}]
+with tempfile.TemporaryDirectory() as tmp:
+    result = m.dwd(14.6, 121.0, tmp)
+    assert result['requestedForecastFiles'] == 48
+    assert result['downloadedForecastFiles'] == 48
+    assert result['decodedForecastFiles'] == 48
+    assert result['gridCoordinateFiles'] == 2
+    assert result['gridCellCount'] == 3
+    assert result['nearestGridIndex'] == 1
+    assert result['coverageComplete'] is True
+    assert result['downloadConcurrency'] == 6
+    assert result['downloadBytes'] == 50 * 124
+    assert result['daily'][0]['date'] == '2026-12-29'
+m.dwd_run_dirs, m.dwd_steps, m.http_grib = original_run_dirs, original_steps, original_http
+m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate = original_grid_decode, original_field_decode, original_aggregate
+print('PASS: DWD CLAT/CLON nearest-cell sampling and coordinate-aware 48-file acquisition orchestration.')

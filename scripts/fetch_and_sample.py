@@ -190,6 +190,83 @@ def decode(path, lat, lon):
     return decoded
 
 
+def decode_coordinate_values(path):
+    """Read the native ICON cell-centre coordinates from a CLAT or CLON GRIB."""
+    eccodes = load_eccodes()
+    result = None
+    with open(path, 'rb') as stream:
+        while True:
+            gid = eccodes.codes_grib_new_from_file(stream)
+            if gid is None:
+                break
+            try:
+                values = eccodes.codes_get_array(gid, 'values')
+                if values is not None and len(values):
+                    result = [float(value) for value in values]
+                    break
+            finally:
+                eccodes.codes_release(gid)
+    if not result:
+        raise RuntimeError(f'No coordinate values found in DWD grid file: {Path(path).name}')
+    if not all(math.isfinite(value) for value in result):
+        raise RuntimeError(f'DWD grid coordinate file contains non-finite values: {Path(path).name}')
+    return result
+
+
+def nearest_grid_index(latitudes, longitudes, lat, lon):
+    if not latitudes or len(latitudes) != len(longitudes):
+        raise RuntimeError('DWD CLAT/CLON arrays are empty or have different lengths')
+    return nearest(latitudes, longitudes, lat, lon)
+
+
+def decode_dwd_with_grid(path, lat, lon, grid_latitudes, grid_longitudes):
+    """Decode ICON unstructured fields by matching values to DWD CLAT/CLON cells.
+
+    ecCodes does not implement its generic geographic iterator for every native
+    ICON unstructured-grid message. DWD publishes cell-centre latitude and
+    longitude as separate GRIB fields; their array index is the native grid
+    index used by the forecast field values.
+    """
+    eccodes = load_eccodes()
+    index = nearest_grid_index(grid_latitudes, grid_longitudes, lat, lon)
+    decoded = []
+    with open(path, 'rb') as stream:
+        while True:
+            gid = eccodes.codes_grib_new_from_file(stream)
+            if gid is None:
+                break
+            try:
+                values = eccodes.codes_get_array(gid, 'values')
+                if len(values) != len(grid_latitudes):
+                    raise RuntimeError(
+                        f'ICON grid size mismatch: field has {len(values)} values; '
+                        f'CLAT/CLON have {len(grid_latitudes)} cells'
+                    )
+                value = float(values[index])
+                if not math.isfinite(value) or abs(value) > 1e30:
+                    value = None
+                decoded.append({
+                    'shortName': safe_get(gid, 'shortName'),
+                    'paramId': safe_get(gid, 'paramId'),
+                    'units': safe_get(gid, 'units'),
+                    'value': value,
+                    'sampleLatitude': float(grid_latitudes[index]),
+                    'sampleLongitude': float(grid_longitudes[index]),
+                    'samplingMethod': 'dwd_clat_clon_index',
+                    'validityDate': safe_get(gid, 'validityDate'),
+                    'validityTime': safe_get(gid, 'validityTime', 0),
+                    'startStep': safe_get(gid, 'startStep'),
+                    'endStep': safe_get(gid, 'endStep'),
+                    'stepType': safe_get(gid, 'stepType'),
+                    'stepRange': safe_get(gid, 'stepRange'),
+                    'typeOfLevel': safe_get(gid, 'typeOfLevel'),
+                    'level': safe_get(gid, 'level'),
+                })
+            finally:
+                eccodes.codes_release(gid)
+    return decoded
+
+
 def valid_datetime(field):
     try:
         stamp = dt.datetime.strptime(
@@ -618,8 +695,31 @@ def dwd(lat, lon, tmp):
         raise RuntimeError(f'DWD ICON Global: no common published cycle across required variables. Latest directories: {available}')
     run = sorted(common, reverse=True)[0]
 
+    # DWD's ICON native grid publishes cell-centre coordinates as separate
+    # CLAT and CLON GRIB parameters. Use the selected forecast cycle when
+    # available; otherwise use the newest common coordinate cycle because
+    # these coordinates describe the static model grid.
+    coordinate_runs = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        coord_run_lists = list(pool.map(dwd_run_dirs, ('CLAT', 'CLON')))
+    for param, runs in zip(('CLAT', 'CLON'), coord_run_lists):
+        coordinate_runs[param] = runs
+    coord_common = set(coordinate_runs['CLAT']).intersection(coordinate_runs['CLON'])
+    if not coord_common:
+        raise RuntimeError(f'DWD ICON Global: CLAT/CLON coordinate cycles are unavailable. Latest directories: {coordinate_runs}')
+    coord_run = run if run in coord_common else sorted(coord_common, reverse=True)[0]
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         step_lists = list(pool.map(lambda param: dwd_steps(param, run), params))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        coord_step_lists = list(pool.map(lambda param: dwd_steps(param, coord_run), ('CLAT', 'CLON')))
+    coord_step_maps = {param: steps for param, steps in zip(('CLAT', 'CLON'), coord_step_lists)}
+    if not coord_step_maps['CLAT'] or not coord_step_maps['CLON']:
+        raise RuntimeError(f'DWD ICON Global: CLAT/CLON coordinate GRIB files are not published for cycle {coord_run}.')
+    coord_common_steps = set(coord_step_maps['CLAT']).intersection(coord_step_maps['CLON'])
+    if not coord_common_steps:
+        raise RuntimeError(f'DWD ICON Global: CLAT/CLON have no matching forecast step for coordinate cycle {coord_run}.')
+    coord_step = 0 if 0 in coord_common_steps else min(coord_common_steps)
     step_discovery_seconds = round(time.monotonic() - started, 2) - run_discovery_seconds
     adapter_log(f'DWD stage=forecast-step-discovery finished elapsedSeconds={step_discovery_seconds} stepCounts=' + json.dumps({p: len(v) for p, v in zip(params, step_lists)}))
     step_maps = {param: steps for param, steps in zip(params, step_lists)}
@@ -629,6 +729,10 @@ def dwd(lat, lon, tmp):
         coverage = {p: sorted(set(wanted).intersection(steps)) for p, steps in step_maps.items()}
         raise RuntimeError(f'DWD ICON Global: only {len(common_steps)} common six-hour steps are published for run {run}; coverage={coverage}')
 
+    coordinate_jobs = [
+        ('CLAT', coord_step, coord_step_maps['CLAT'][coord_step]),
+        ('CLON', coord_step, coord_step_maps['CLON'][coord_step]),
+    ]
     jobs = [(param, hour, step_maps[param][hour]) for param in params for hour in common_steps]
     workers = max(2, min(8, int(os.environ.get('DWD_DOWNLOAD_WORKERS', '6'))))
     downloaded, failures = [], []
@@ -645,8 +749,9 @@ def dwd(lat, lon, tmp):
     # contain large native-grid fields; sequential decoding limits peak RAM on
     # small Render instances while still reducing network wall time.
     completed = 0
+    all_jobs = coordinate_jobs + jobs
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(fetch_one, job): job for job in jobs}
+        futures = {pool.submit(fetch_one, job): job for job in all_jobs}
         for future in concurrent.futures.as_completed(futures):
             job = futures[future]
             try:
@@ -654,18 +759,28 @@ def dwd(lat, lon, tmp):
             except Exception as exc:
                 failures.append(f'{job[0]} +{job[1]}h: {type(exc).__name__}: {exc}')
             completed += 1
-            if completed % 8 == 0 or completed == len(jobs):
-                adapter_log(f'DWD stage=download progress completed={completed}/{len(jobs)} succeeded={len(downloaded)} failed={len(failures)}')
+            if completed % 8 == 0 or completed == len(all_jobs):
+                adapter_log(f'DWD stage=download progress completed={completed}/{len(all_jobs)} succeeded={len(downloaded)} failed={len(failures)}')
 
     download_seconds = round(time.monotonic() - download_started, 2)
     byte_total = sum(item[3] for item in downloaded)
     adapter_log(f'DWD stage=download finished elapsedSeconds={download_seconds} downloadedFiles={len(downloaded)} failedFiles={len(failures)} bytes={byte_total}')
     decode_started = time.monotonic()
+    downloaded_by_param = {param: (target, size) for param, hour, target, size in downloaded if param in ('CLAT', 'CLON')}
+    if 'CLAT' not in downloaded_by_param or 'CLON' not in downloaded_by_param:
+        raise RuntimeError('DWD ICON Global: failed to download both CLAT and CLON grid-coordinate fields; native-grid sampling cannot be validated.')
+    grid_latitudes = decode_coordinate_values(downloaded_by_param['CLAT'][0])
+    grid_longitudes = decode_coordinate_values(downloaded_by_param['CLON'][0])
+    if len(grid_latitudes) != len(grid_longitudes):
+        raise RuntimeError(f'DWD ICON Global: CLAT/CLON grid size mismatch ({len(grid_latitudes)} vs {len(grid_longitudes)}).')
+    grid_index = nearest_grid_index(grid_latitudes, grid_longitudes, lat, lon)
+    adapter_log(f'DWD stage=grid-coordinates finished cells={len(grid_latitudes)} sampleIndex={grid_index} sampleLatitude={grid_latitudes[grid_index]:.5f} sampleLongitude={grid_longitudes[grid_index]:.5f} coordinateRun={coord_run} coordinateStep={coord_step}')
     fields = []
     decode_failures = 0
-    for param, hour, target, size in sorted(downloaded, key=lambda item: (item[0], item[1])):
+    forecast_downloaded = [item for item in downloaded if item[0] not in ('CLAT', 'CLON')]
+    for param, hour, target, size in sorted(forecast_downloaded, key=lambda item: (item[0], item[1])):
         try:
-            decoded = decode(target, lat, lon)
+            decoded = decode_dwd_with_grid(target, lat, lon, grid_latitudes, grid_longitudes)
             if not decoded:
                 raise RuntimeError('downloaded GRIB2 file contained no decodable point fields')
             for field in decoded:
@@ -673,14 +788,18 @@ def dwd(lat, lon, tmp):
                 # local aliases before shared aggregation.
                 if param == 'T_2M':
                     field['shortName'] = '2t'
+                    field['units'] = field.get('units') or 'K'
                     field['level'] = 2
                 elif param == 'TOT_PREC':
                     field['shortName'] = 'tot_prec'
+                    field['units'] = field.get('units') or 'kg m-2'
                 elif param == 'U_10M':
                     field['shortName'] = '10u'
+                    field['units'] = field.get('units') or 'm s-1'
                     field['level'] = 10
                 elif param == 'V_10M':
                     field['shortName'] = '10v'
+                    field['units'] = field.get('units') or 'm s-1'
                     field['level'] = 10
                 fields.append(field)
         except Exception as exc:
@@ -688,7 +807,7 @@ def dwd(lat, lon, tmp):
             failures.append(f'{param} +{hour}h decode: {type(exc).__name__}: {exc}')
 
     decode_seconds = round(time.monotonic() - decode_started, 2)
-    adapter_log(f'DWD stage=decode finished elapsedSeconds={decode_seconds} decodedFiles={len(downloaded)-decode_failures} decodeFailures={decode_failures} fields={len(fields)}')
+    adapter_log(f'DWD stage=decode finished elapsedSeconds={decode_seconds} decodedFiles={len(forecast_downloaded)-decode_failures} decodeFailures={decode_failures} fields={len(fields)}')
     daily = aggregate(fields)
     if not daily:
         detail = '; '.join(failures[:5])
@@ -698,8 +817,11 @@ def dwd(lat, lon, tmp):
         'run': run.replace('T', ' ') + 'Z',
         'daily': daily,
         'fieldCount': len(fields),
-        'downloadedForecastFiles': len(downloaded),
-        'decodedForecastFiles': len(downloaded) - decode_failures,
+        'downloadedForecastFiles': len(forecast_downloaded),
+        'decodedForecastFiles': len(forecast_downloaded) - decode_failures,
+        'gridCoordinateFiles': len(downloaded_by_param),
+        'gridCellCount': len(grid_latitudes),
+        'nearestGridIndex': grid_index,
         'requestedForecastFiles': len(jobs),
         'missingForecastHours': missing_hours,
         'coverageComplete': not failures and len(common_steps) == len(wanted),
@@ -711,9 +833,9 @@ def dwd(lat, lon, tmp):
         'downloadSeconds': download_seconds,
         'decodeSeconds': decode_seconds,
         'downloadConcurrency': workers,
-        'sourceGrid': 'DWD ICON Global native unstructured grid; ecCodes iterator nearest-point sampling when coordinate arrays are unavailable',
+        'sourceGrid': 'DWD ICON Global native unstructured grid; nearest cell selected from separate official CLAT/CLON GRIB fields',
         'forecastWindowHours': FORECAST_MAX_HOUR,
-        'pointSamplingMethods': sorted({field.get('samplingMethod', 'coordinate_arrays') for field in fields}),
+        'pointSamplingMethods': sorted({field.get('samplingMethod', 'dwd_clat_clon_index') for field in fields}),
         'downloadFailures': failures[:12],
     }
 
@@ -759,6 +881,10 @@ def main():
             'decodeSeconds': result.get('decodeSeconds'),
             'downloadConcurrency': result.get('downloadConcurrency'),
             'downloadFailures': result.get('downloadFailures'),
+            'gridCoordinateFiles': result.get('gridCoordinateFiles'),
+            'gridCellCount': result.get('gridCellCount'),
+            'nearestGridIndex': result.get('nearestGridIndex'),
+            'pointSamplingMethods': result.get('pointSamplingMethods'),
             'sourceMirror': result.get('sourceMirror'),
             'sourceFallbacksAttempted': result.get('sourceFallbacksAttempted'),
             'daily': result['daily'],

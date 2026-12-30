@@ -76,34 +76,37 @@ if old_sources_env is None:
 else:
     os.environ['ECMWF_SOURCES'] = old_sources_env
 
-# Exercise DWD orchestration without network or ecCodes: all four parameters,
-# twelve six-hour forecast steps, bounded downloads, sequential decode.
+# Exercise DWD orchestration with separate CLAT/CLON coordinate fields.
 params = ['T_2M', 'TOT_PREC', 'U_10M', 'V_10M']
 run = '2026-12-28T18:00'
 original_run_dirs, original_steps = m.dwd_run_dirs, m.dwd_steps
-original_http, original_decode, original_aggregate = m.http_grib, m.decode, m.aggregate
+original_http = m.http_grib
+original_grid_decode, original_field_decode, original_aggregate = m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate
 m.dwd_run_dirs = lambda param: [run]
 m.dwd_steps = lambda param, selected_run: {h: f'https://example.invalid/{param}/{h}.grib2' for h in range(6, 121, 6)}
 def fake_http(url, target, timeout=35, attempts=3):
     Path(target).write_bytes(b'GRIB' + b'0' * 120)
     return 124
-def fake_decode(path, lat, lon):
-    return [{'shortName': 'mock', 'value': 1.0}]
 m.http_grib = fake_http
-m.decode = fake_decode
+m.decode_coordinate_values = lambda path: [14.0, 14.6, 15.0] if '_CLAT_' in path else [121.0, 121.0, 121.0]
+m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons: [{
+    'shortName': 'mock', 'value': 1.0, 'sampleLatitude': grid_lats[1],
+    'sampleLongitude': grid_lons[1], 'samplingMethod': 'dwd_clat_clon_index'
+}]
 m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0, 'temperature_sample_count': 4, 'wind_sample_count': 4}]
 with tempfile.TemporaryDirectory() as tmp:
     result = m.dwd(14.6, 121.0, tmp)
     assert result['requestedForecastFiles'] == 48
     assert result['downloadedForecastFiles'] == 48
     assert result['decodedForecastFiles'] == 48
+    assert result['gridCoordinateFiles'] == 2
+    assert result['gridCellCount'] == 3
+    assert result['nearestGridIndex'] == 1
     assert result['coverageComplete'] is True
     assert result['downloadConcurrency'] == 6
-    assert result['downloadBytes'] == 48 * 124
-    assert result['downloadSeconds'] >= 0
-    assert result['decodeSeconds'] >= 0
+    assert result['downloadBytes'] == 50 * 124
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps = original_run_dirs, original_steps
-m.http_grib, m.decode, m.aggregate = original_http, original_decode, original_aggregate
+m.http_grib, m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate = original_http, original_grid_decode, original_field_decode, original_aggregate
 
-print('PASS: ECMWF mirror failover, DWD GRIB step URL parsing, and 48-file bounded acquisition orchestration.')
+print('PASS: ECMWF isolated mirror failover and DWD CLAT/CLON coordinate-aware forecast acquisition.')
