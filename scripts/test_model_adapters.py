@@ -44,49 +44,37 @@ m.dwd_listing = original
 
 
 
-# Exercise ECMWF source failover: the first mirror fails, the official portal
-# succeeds, and the result identifies the mirror that supplied the GRIB fields.
-import sys
-import types
-class FakeClient:
-    def __init__(self, source):
-        self.source = source
-    def retrieve(self, **kwargs):
-        if self.source == 'aws':
-            time.sleep(0.08)
-        Path(kwargs['target']).write_bytes(b'GRIB' + b'1' * 120)
-package = types.ModuleType('ecmwf')
-package.__path__ = []
-submodule = types.ModuleType('ecmwf.opendata')
-submodule.Client = FakeClient
-sys.modules['ecmwf'] = package
-sys.modules['ecmwf.opendata'] = submodule
+# Exercise process-isolated ECMWF source failover: a stalled first mirror is
+# killed at its hard deadline, then the next official mirror returns validated data.
+import json
+from types import SimpleNamespace
 old_sources_env = os.environ.get('ECMWF_SOURCES')
 os.environ['ECMWF_SOURCES'] = 'aws,ecmwf'
-original_decode, original_aggregate = m.decode, m.aggregate
-original_interrupt_after = m.interrupt_after
-from contextlib import contextmanager
-@contextmanager
-def short_deadline(seconds, label):
-    with original_interrupt_after(0.02, label):
-        yield
-m.interrupt_after = short_deadline
-m.decode = lambda path, lat, lon: [{'shortName': 'mock', 'value': 1.0}]
-m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0}]
+original_run = m.subprocess.run
+worker_calls = []
+def fake_worker(command, **kwargs):
+    worker_calls.append((command, kwargs))
+    if 'aws' in command:
+        raise m.subprocess.TimeoutExpired(command, kwargs['timeout'])
+    payload = {
+        'sourceMirror': 'ecmwf',
+        'daily': [{'date': '2026-12-29', 'temperature_2m_max': 28.0}],
+        'downloads': [{'group': 'thermodynamics'}, {'group': 'wind'}],
+    }
+    return SimpleNamespace(returncode=0, stdout=json.dumps(payload) + '\n', stderr='')
+m.subprocess.run = fake_worker
 with tempfile.TemporaryDirectory() as tmp:
     result = m.ecmwf(14.6, 121.0, tmp)
     assert result['sourceMirror'] == 'ecmwf'
-    assert result['sourceFallbacksAttempted'] == ['aws/thermodynamics']
+    assert result['sourceFallbacksAttempted'] == ['aws']
     assert len(result['downloads']) == 2
-    assert result['sourceFallbacksAttempted'] == ['aws/thermodynamics']
-m.decode, m.aggregate = original_decode, original_aggregate
-m.interrupt_after = original_interrupt_after
+    assert worker_calls[0][1]['timeout'] == 32
+    assert worker_calls[1][1]['timeout'] == 32
+m.subprocess.run = original_run
 if old_sources_env is None:
     os.environ.pop('ECMWF_SOURCES', None)
 else:
     os.environ['ECMWF_SOURCES'] = old_sources_env
-sys.modules.pop('ecmwf.opendata', None)
-sys.modules.pop('ecmwf', None)
 
 # Exercise DWD orchestration without network or ecCodes: all four parameters,
 # twelve six-hour forecast steps, bounded downloads, sequential decode.

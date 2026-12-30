@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import re
 import signal
+import subprocess
 import urllib.request
 import urllib.error
 import warnings
@@ -368,9 +369,8 @@ def adapter_log(message):
     print(f'[adapter-progress] {message}', file=sys.stderr, flush=True)
 
 
-def ecmwf(lat, lon, tmp):
-    # Split required parameters into two requests and try bounded official mirrors.
-    # Mirrors carry the same ECMWF open-data model, so failover is not model blending.
+def ecmwf_source_attempt(source, lat, lon, tmp):
+    """Run one ECMWF mirror in an isolated worker process."""
     groups = [
         ("thermodynamics", ["2t", "tp"]),
         ("wind", ["10u", "10v"]),
@@ -381,89 +381,97 @@ def ecmwf(lat, lon, tmp):
     except Exception as exc:
         raise RuntimeError(f"ECMWF client import failed: {type(exc).__name__}: {exc}") from exc
 
-    source_errors = []
-    for source in ecmwf_sources():
-        all_fields, downloads, timings = [], [], {}
-        total_bytes = 0
-        source_started = time.monotonic()
+    client = Client(source=source)
+    all_fields, downloads, timings = [], [], {}
+    total_bytes = 0
+    source_started = time.monotonic()
+    for group_name, params in groups:
+        adapter_log(f'ECMWF mirror={source} stage=download group={group_name}')
+        target = str(Path(tmp) / f"ecmwf-{source}-{group_name}.grib2")
+        log_path = Path(tmp) / f"ecmwf-{source}-{group_name}.log"
+        started = time.monotonic()
         try:
-            client = Client(source=source)
+            with open(log_path, "w", encoding="utf-8") as log_stream:
+                with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
+                    client.retrieve(
+                        type="fc", stream="oper", resol="0p25",
+                        param=params, step=list(FORECAST_HOURS), target=target
+                    )
+            file_path = Path(target)
+            if not file_path.exists():
+                raise RuntimeError("retrieval returned without creating a GRIB2 file")
+            file_size = file_path.stat().st_size
+            if file_size < 100:
+                raise RuntimeError(f"downloaded file is too small ({file_size} bytes)")
+            fields = decode(target, lat, lon)
+            if not fields:
+                raise RuntimeError(f"GRIB2 file ({file_size} bytes) contained no decodable messages")
+            all_fields.extend(fields)
+            total_bytes += file_size
+            downloads.append({"group": group_name, "parameters": params,
+                              "downloadBytes": file_size, "decodedFields": len(fields),
+                              "source": source})
         except Exception as exc:
-            source_errors.append(f"{source}: client initialization: {type(exc).__name__}: {exc}")
-            continue
+            log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-900:] if log_path.exists() else ""
+            raise RuntimeError(
+                f"{source}/{group_name}: {type(exc).__name__}: {exc}" +
+                ((" | client log: " + log_tail) if log_tail else "")
+            ) from exc
+        finally:
+            timings[group_name] = round(time.monotonic() - started, 2)
 
-        source_failed = False
-        source_budget = ecmwf_source_timeout_seconds()
-        adapter_log(f'ECMWF mirror={source} stage=started budgetSeconds={source_budget}')
+    daily = aggregate(all_fields)
+    if not daily:
+        raise RuntimeError(f"{source}: decoded {len(all_fields)} fields but no supported daily values were extracted")
+    return {
+        "run": "Latest available ECMWF Open Data operational cycle",
+        "daily": daily,
+        "fieldCount": len(all_fields),
+        "downloadBytes": total_bytes,
+        "downloads": downloads,
+        "downloadTimingsSeconds": timings,
+        "totalAcquisitionSeconds": round(time.monotonic() - source_started, 2),
+        "samplingIntervalHours": 6,
+        "sourceMirror": source,
+    }
+
+
+def ecmwf(lat, lon, tmp):
+    """Try mirrors in separate child processes so stalled native/network calls can be killed."""
+    source_errors = []
+    source_budget = ecmwf_source_timeout_seconds()
+    for source in ecmwf_sources():
+        adapter_log(f'ECMWF mirror={source} stage=started hardBudgetSeconds={source_budget}')
+        command = [sys.executable, str(Path(__file__).resolve()),
+                   '_ecmwf_source_worker', source, str(lat), str(lon), str(tmp)]
+        started = time.monotonic()
         try:
-          with interrupt_after(source_budget, f'ECMWF {source} mirror'):
-            for group_name, params in groups:
-              adapter_log(f'ECMWF mirror={source} stage=download group={group_name}')
-              target = str(Path(tmp) / f"ecmwf-{source}-{group_name}.grib2")
-              log_path = Path(tmp) / f"ecmwf-{source}-{group_name}.log"
-              started = time.monotonic()
-              last_error = None
-              # One attempt per mirror avoids spending the full request budget
-              # retrying a congested host while a healthy replica is available.
-              try:
-                  with open(log_path, "w", encoding="utf-8") as log_stream:
-                      with contextlib.redirect_stdout(log_stream), contextlib.redirect_stderr(log_stream):
-                          client.retrieve(
-                              type="fc", stream="oper", resol="0p25",
-                              param=params, step=list(FORECAST_HOURS), target=target
-                          )
-                  file_path = Path(target)
-                  if not file_path.exists():
-                      raise RuntimeError("retrieval returned without creating a GRIB2 file")
-                  file_size = file_path.stat().st_size
-                  if file_size < 100:
-                      raise RuntimeError(f"downloaded file is too small ({file_size} bytes)")
-                  fields = decode(target, lat, lon)
-                  if not fields:
-                      raise RuntimeError(f"GRIB2 file ({file_size} bytes) contained no decodable messages")
-                  all_fields.extend(fields)
-                  total_bytes += file_size
-                  downloads.append({"group": group_name, "parameters": params,
-                                    "downloadBytes": file_size, "decodedFields": len(fields),
-                                    "source": source})
-              except Exception as exc:
-                  last_error = exc
-
-              timings[group_name] = round(time.monotonic() - started, 2)
-              if last_error is not None:
-                  log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-900:] if log_path.exists() else ""
-                  source_errors.append(
-                      f"{source}/{group_name}: {type(last_error).__name__}: {last_error}" +
-                      ((" | client log: " + log_tail) if log_tail else "")
-                  )
-                  source_failed = True
-                  break
-        except TimeoutError as exc:
-            source_errors.append(f"{source}: mirror deadline: {type(exc).__name__}: {exc}")
-            source_failed = True
-        adapter_log(f'ECMWF mirror={source} stage=finished failed={source_failed} elapsedSeconds={time.monotonic()-source_started:.1f}')
-        if source_failed:
-            continue
-        daily = aggregate(all_fields)
-        if not daily:
-            source_errors.append(f"{source}: decoded {len(all_fields)} fields but no supported daily values were extracted")
-            continue
-        return {
-            "run": "Latest available ECMWF Open Data operational cycle",
-            "daily": daily,
-            "fieldCount": len(all_fields),
-            "downloadBytes": total_bytes,
-            "downloads": downloads,
-            "downloadTimingsSeconds": timings,
-            "totalAcquisitionSeconds": round(time.monotonic() - source_started, 2),
-            "samplingIntervalHours": 6,
-            "sourceMirror": source,
-            "sourceFallbacksAttempted": [x.split(':', 1)[0] for x in source_errors],
-        }
-
-    detail = " || ".join(source_errors[-4:]) or "No configured ECMWF mirror could be used."
+            completed = subprocess.run(
+                command, capture_output=True, text=True, timeout=source_budget,
+                check=False, env={**os.environ, 'TQDM_DISABLE':'1', 'PYTHONUNBUFFERED':'1'}
+            )
+            stderr = completed.stderr[-1800:]
+            if completed.returncode != 0:
+                detail = stderr.strip() or completed.stdout.strip() or f'worker exit code {completed.returncode}'
+                source_errors.append(f'{source}: {detail}')
+                adapter_log(f'ECMWF mirror={source} stage=finished failed=True elapsedSeconds={time.monotonic()-started:.1f}')
+                continue
+            lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+            result = json.loads(lines[-1]) if lines else None
+            if not isinstance(result, dict) or not result.get('daily'):
+                source_errors.append(f'{source}: worker returned no validated daily data')
+                continue
+            result['sourceFallbacksAttempted'] = [x.split(':', 1)[0] for x in source_errors]
+            adapter_log(f'ECMWF mirror={source} stage=finished failed=False elapsedSeconds={time.monotonic()-started:.1f}')
+            return result
+        except subprocess.TimeoutExpired:
+            source_errors.append(f'{source}: hard timeout after {source_budget}s; worker terminated before failover')
+            adapter_log(f'ECMWF mirror={source} stage=hard-timeout elapsedSeconds={time.monotonic()-started:.1f}')
+        except Exception as exc:
+            source_errors.append(f'{source}: worker error: {type(exc).__name__}: {exc}')
+            adapter_log(f'ECMWF mirror={source} stage=finished failed=True elapsedSeconds={time.monotonic()-started:.1f}')
+    detail = ' || '.join(source_errors[-4:]) or 'No configured ECMWF mirror could be used.'
     raise RuntimeError(f"ECMWF Open Data acquisition failed across configured mirrors ({', '.join(ecmwf_sources())}): {detail}")
-
 
 def noaa_url(day, cycle, forecast_hour, lat, lon):
     filename = f'gfs.t{cycle:02d}z.pgrb2.0p25.f{forecast_hour:03d}'
@@ -711,6 +719,11 @@ def dwd(lat, lon, tmp):
 
 
 def main():
+    if len(sys.argv) == 6 and sys.argv[1] == '_ecmwf_source_worker':
+        _, source, lat_arg, lon_arg, tmp = sys.argv[1:]
+        result = ecmwf_source_attempt(source, float(lat_arg), float(lon_arg), tmp)
+        print(json.dumps(result, allow_nan=False))
+        return
     if len(sys.argv) != 4:
         raise RuntimeError('usage: fetch_and_sample.py MODEL LAT LON')
     model, lat, lon = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])

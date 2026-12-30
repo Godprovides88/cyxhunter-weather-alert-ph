@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.23
+# CYXHUNTER WEATHER ALERT PH — v1.3.24
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -515,3 +515,13 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - Prioritize a configurable 72-hour direct GRIB2 acquisition window by default to reduce NOAA/DWD file volume; set DIRECT_FORECAST_MAX_HOUR up to 120 when longer coverage is validated.
 - Increase bounded ECMWF/NOAA adapter deadlines and permit DWD up to the existing 300-second hard cap.
 - Preserve the two-independent-model minimum for consensus and keep unavailable models explicitly unavailable.
+
+
+## v1.3.24 — ECMWF mirror isolation
+
+- ECMWF mirror attempts now run in isolated child processes with a hard per-mirror deadline.
+- A stalled retrieval is terminated before the next official mirror is attempted.
+- Mirror-specific failures are retained in diagnostics; successful mirror data is still validated before use.
+- No model is counted as available unless decoded daily fields are returned.
+
+DWD ICON decoding remains under investigation. The current release improves ECMWF failover but does not claim that DWD ICON decoding is repaired.
