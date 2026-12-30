@@ -254,6 +254,21 @@ async function loadSeasonal(generation=state.loadGeneration,requestLat=state.lat
   }
 }
 
+function renderProviderComparison(){
+  const meta=$('providerComparisonMeta'),body=$('providerComparisonRows');
+  if(!meta||!body)return;
+  const weather=state.weather,daily=weather?.daily,provider=weather?._meta?.provider||'Active dashboard provider';
+  if(!daily||!Array.isArray(daily.time)||!daily.time.length){
+    meta.textContent='No validated provider daily forecast is currently available for this location.';
+    body.innerHTML='<tr><td colspan="5">Provider forecast unavailable. Direct model results are unaffected.</td></tr>';
+    return;
+  }
+  const fields=['temperature_2m_max','temperature_2m_min','precipitation_sum','wind_speed_10m_max'];
+  const rows=daily.time.map((date,i)=>({date,values:fields.map(k=>Array.isArray(daily[k])?daily[k][i]:null)}));
+  meta.textContent=`${provider} · ${rows.length} forecast day(s) · location ${Number(state.lat).toFixed(3)}, ${Number(state.lon).toFixed(3)} · retrieved with the dashboard weather forecast`;
+  body.innerHTML=rows.map(r=>`<tr><td><b>${dateLabel(r.date,{weekday:'short',month:'short',day:'numeric'})}</b></td>${r.values.map(v=>`<td>${v===null||v===undefined||!Number.isFinite(Number(v))?'—':`<b>${fmt(v,1)}</b>`}</td>`).join('')}</tr>`).join('');
+}
+
 function consensusCell(x,unit=''){
   if(!x||!Number(x.count))return '—';
   if(Number(x.count)===1){
@@ -299,6 +314,7 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
     status.textContent=d.summary.consensusLabel;
     $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · acquisition ${(Number(d.acquisitionElapsedMs||0)/1000).toFixed(1)}s · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;
     renderUnifiedSources(d,null);
+    renderProviderComparison();
     $('modelStatusList').innerHTML=d.models.map(m=>`<div class="model-status"><span class="${m.status==='available'?'status-ok':'status-off'}"></span><div><b>${m.name}</b><small>${m.status==='available'?(m.stale?'Stale cached data · ':m.cacheStatus==='fresh_cache'?'Cached · ':'Live · ')+m.family:(m.error||'Unavailable')+(m.adapterDiagnostics?` · ${(m.adapterDiagnostics.elapsedMs/1000).toFixed(1)}s${m.adapterDiagnostics.timedOut?' timeout':''}`:'')}</small></div></div>`).join('');
     const rows=d.daily||[];
     const incompleteKeys=new Set((d.quality?.incompleteDays||[]).map(x=>`${x.model}|${x.date}`));
@@ -313,7 +329,7 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
   }catch(e){
     if(generation!==state.loadGeneration)return;
     $('consensusStatus').textContent='Model comparison unavailable';
-    $('consensusCount').textContent='—/4';
+    $('consensusCount').textContent='—/3';
     $('consensusMeta').textContent=e.message+' The server applies independent model time limits; retrying does not affect the regular weather forecast.';
     $('consensusRows').innerHTML='<tr><td colspan="5">Model comparison could not be loaded.</td></tr>';
     $('modelStatusList').innerHTML='<span>Model status unavailable. '+e.message+'</span>';
