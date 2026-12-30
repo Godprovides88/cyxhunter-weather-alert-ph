@@ -58,6 +58,9 @@ MANILA = dt.timezone(dt.timedelta(hours=8))
 # enabled explicitly after the source pipeline is stable.
 FORECAST_MAX_HOUR = max(24, min(120, int(os.environ.get('DIRECT_FORECAST_MAX_HOUR', '72'))))
 FORECAST_HOURS = tuple(range(6, FORECAST_MAX_HOUR + 1, 6))
+# DWD's global native grid is large. Start with a 48-hour operational slice;
+# extend to 72 hours only after measured extraction performance is acceptable.
+DWD_FORECAST_MAX_HOUR = max(48, min(72, int(os.environ.get('DWD_FORECAST_MAX_HOUR', '48'))))
 
 
 def http_grib(url, target, timeout=35, attempts=3):
@@ -219,30 +222,36 @@ def nearest_grid_index(latitudes, longitudes, lat, lon):
     return nearest(latitudes, longitudes, lat, lon)
 
 
-def decode_dwd_with_grid(path, lat, lon, grid_latitudes, grid_longitudes):
-    """Decode ICON unstructured fields by matching values to DWD CLAT/CLON cells.
+def decode_dwd_with_grid(path, lat, lon, grid_latitudes, grid_longitudes, grid_index=None):
+    """Read only the selected native ICON cell, avoiding Python-sized global arrays.
 
-    ecCodes does not implement its generic geographic iterator for every native
-    ICON unstructured-grid message. DWD publishes cell-centre latitude and
-    longitude as separate GRIB fields; their array index is the native grid
-    index used by the forecast field values.
+    DWD's CLAT/CLON arrays define the native cell order. ecCodes exposes
+    codes_get_double_element(), which retrieves one value by zero-based index;
+    this avoids allocating and copying a ~2.9-million-element NumPy array into
+    Python for every forecast field. The GRIB field size is checked first.
     """
     eccodes = load_eccodes()
-    index = nearest_grid_index(grid_latitudes, grid_longitudes, lat, lon)
+    index = grid_index if grid_index is not None else nearest_grid_index(
+        grid_latitudes, grid_longitudes, lat, lon
+    )
     decoded = []
+    get_size = getattr(eccodes, 'codes_get_size', None)
+    get_element = getattr(eccodes, 'codes_get_double_element', None)
+    if not callable(get_size) or not callable(get_element):
+        raise RuntimeError('ecCodes single-value accessors codes_get_size/codes_get_double_element are unavailable')
     with open(path, 'rb') as stream:
         while True:
             gid = eccodes.codes_grib_new_from_file(stream)
             if gid is None:
                 break
             try:
-                values = eccodes.codes_get_array(gid, 'values')
-                if len(values) != len(grid_latitudes):
+                value_count = int(get_size(gid, 'values'))
+                if value_count != len(grid_latitudes):
                     raise RuntimeError(
-                        f'ICON grid size mismatch: field has {len(values)} values; '
+                        f'ICON grid size mismatch: field has {value_count} values; '
                         f'CLAT/CLON have {len(grid_latitudes)} cells'
                     )
-                value = float(values[index])
+                value = float(get_element(gid, 'values', index))
                 if not math.isfinite(value) or abs(value) > 1e30:
                     value = None
                 decoded.append({
@@ -252,7 +261,8 @@ def decode_dwd_with_grid(path, lat, lon, grid_latitudes, grid_longitudes):
                     'value': value,
                     'sampleLatitude': float(grid_latitudes[index]),
                     'sampleLongitude': float(grid_longitudes[index]),
-                    'samplingMethod': 'dwd_clat_clon_index',
+                    'samplingMethod': 'dwd_clat_clon_index_single_value',
+                    'gridValueCount': value_count,
                     'validityDate': safe_get(gid, 'validityDate'),
                     'validityTime': safe_get(gid, 'validityTime', 0),
                     'startStep': safe_get(gid, 'startStep'),
@@ -721,9 +731,9 @@ def dwd(lat, lon, tmp):
         raise RuntimeError(f'DWD ICON Global: CLAT/CLON have no matching forecast step for coordinate cycle {coord_run}.')
     coord_step = 0 if 0 in coord_common_steps else min(coord_common_steps)
     step_discovery_seconds = round(time.monotonic() - started, 2) - run_discovery_seconds
-    adapter_log(f'DWD stage=forecast-step-discovery finished elapsedSeconds={step_discovery_seconds} stepCounts=' + json.dumps({p: len(v) for p, v in zip(params, step_lists)}))
+    adapter_log(f'DWD stage=forecast-step-discovery finished elapsedSeconds={step_discovery_seconds} stepCounts=' + json.dumps({p: len(v) for p, v in zip(params, step_lists)}) + f' selectedDwdHours={DWD_FORECAST_MAX_HOUR}')
     step_maps = {param: steps for param, steps in zip(params, step_lists)}
-    wanted = list(FORECAST_HOURS)
+    wanted = [hour for hour in FORECAST_HOURS if hour <= DWD_FORECAST_MAX_HOUR]
     common_steps = [h for h in wanted if all(h in step_maps[p] for p in params)]
     if len(common_steps) < 8:
         coverage = {p: sorted(set(wanted).intersection(steps)) for p, steps in step_maps.items()}
@@ -780,7 +790,9 @@ def dwd(lat, lon, tmp):
     forecast_downloaded = [item for item in downloaded if item[0] not in ('CLAT', 'CLON')]
     for param, hour, target, size in sorted(forecast_downloaded, key=lambda item: (item[0], item[1])):
         try:
-            decoded = decode_dwd_with_grid(target, lat, lon, grid_latitudes, grid_longitudes)
+            field_decode_started = time.monotonic()
+            decoded = decode_dwd_with_grid(target, lat, lon, grid_latitudes, grid_longitudes, grid_index=grid_index)
+            adapter_log(f'DWD stage=single-cell-extraction param={param} hour={hour} elapsedSeconds={time.monotonic()-field_decode_started:.2f} decodedMessages={len(decoded)}')
             if not decoded:
                 raise RuntimeError('downloaded GRIB2 file contained no decodable point fields')
             for field in decoded:
@@ -834,7 +846,9 @@ def dwd(lat, lon, tmp):
         'decodeSeconds': decode_seconds,
         'downloadConcurrency': workers,
         'sourceGrid': 'DWD ICON Global native unstructured grid; nearest cell selected from separate official CLAT/CLON GRIB fields',
-        'forecastWindowHours': FORECAST_MAX_HOUR,
+        'forecastWindowHours': min(FORECAST_MAX_HOUR, DWD_FORECAST_MAX_HOUR),
+        'dwdSamplingMode': 'single_native_grid_cell_value',
+        'dwdForecastMaxHour': DWD_FORECAST_MAX_HOUR,
         'pointSamplingMethods': sorted({field.get('samplingMethod', 'dwd_clat_clon_index') for field in fields}),
         'downloadFailures': failures[:12],
     }

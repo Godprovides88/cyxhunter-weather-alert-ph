@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.25
+# CYXHUNTER WEATHER ALERT PH — v1.3.26
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -527,3 +527,13 @@ Deployment verification remains mandatory: `/api/diagnostics/ecmwf` must report 
 - Offline regression tests cover nearest-cell selection, invalid coordinate arrays, DWD orchestration, and coordinate-file accounting. Live DWD GRIB decoding and model availability must still be confirmed after deployment.
 
 DWD ICON publishes native unstructured-grid cell-centre coordinates separately as CLAT and CLON fields. The adapter now uses these source-provided coordinates to select a matching value index in each forecast field.
+
+
+## v1.3.26 — DWD forecast extraction optimization
+
+- Replaces full 2.9-million-cell Python values-array materialization for each DWD ICON forecast field with ecCodes `codes_get_size` validation and `codes_get_double_element` single-index extraction. The native CLAT/CLON index is reused across every field in the acquisition.
+- Adds per-file single-cell extraction timing and decoded-message diagnostics to identify slow parameters and forecast steps.
+- Reduces the initial DWD operational window from 72 to 48 hours (eight six-hour steps; 32 forecast files plus two coordinate files) to reduce download and decode workload. Set `DWD_FORECAST_MAX_HOUR=72` to opt back into the longer window after performance is validated. Other model forecast windows are unchanged.
+- Keeps temperature, precipitation and wind field failures isolated per file; unavailable fields are not fabricated or silently substituted.
+- Preserves the v1.3.25 CLAT/CLON nearest-cell selection, v1.3.24 ECMWF mirror isolation, NOAA GFS fallback, independent-model consensus threshold, free official data sources and Windy exclusion.
+- Offline tests verify single-value access without full-array retrieval, grid-size checks, 48-hour DWD acquisition orchestration and unchanged model pipeline behavior. Live DWD performance and decoded coverage must still be confirmed after deployment.

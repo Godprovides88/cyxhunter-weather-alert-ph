@@ -89,22 +89,23 @@ def fake_http(url, target, timeout=35, attempts=3):
     return 124
 m.http_grib = fake_http
 m.decode_coordinate_values = lambda path: [14.0, 14.6, 15.0] if '_CLAT_' in path else [121.0, 121.0, 121.0]
-m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons: [{
+m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons, grid_index=None: [{
     'shortName': 'mock', 'value': 1.0, 'sampleLatitude': grid_lats[1],
     'sampleLongitude': grid_lons[1], 'samplingMethod': 'dwd_clat_clon_index'
 }]
 m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0, 'temperature_sample_count': 4, 'wind_sample_count': 4}]
 with tempfile.TemporaryDirectory() as tmp:
     result = m.dwd(14.6, 121.0, tmp)
-    assert result['requestedForecastFiles'] == 48
-    assert result['downloadedForecastFiles'] == 48
-    assert result['decodedForecastFiles'] == 48
+    assert result['requestedForecastFiles'] == 32
+    assert result['downloadedForecastFiles'] == 32
+    assert result['decodedForecastFiles'] == 32
     assert result['gridCoordinateFiles'] == 2
     assert result['gridCellCount'] == 3
     assert result['nearestGridIndex'] == 1
     assert result['coverageComplete'] is True
     assert result['downloadConcurrency'] == 6
-    assert result['downloadBytes'] == 50 * 124
+    assert result['downloadBytes'] == 34 * 124
+    assert result['forecastWindowHours'] == 48
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps = original_run_dirs, original_steps
 m.http_grib, m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate = original_http, original_grid_decode, original_field_decode, original_aggregate

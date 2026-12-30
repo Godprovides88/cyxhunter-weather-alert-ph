@@ -55,6 +55,44 @@ assert sample_lat == 14.6
 assert sample_lon == 121.0
 assert method == 'iterator_nearest'
 
+# DWD field extraction must use ecCodes single-value access, not materialize the
+# full ~2.9-million-cell values array for every forecast file.
+class FakeSingleValueEcCodes:
+    def __init__(self):
+        self.read = False
+    def codes_grib_new_from_file(self, stream):
+        if self.read:
+            return None
+        self.read = True
+        return object()
+    def codes_get_size(self, gid, key):
+        assert key == 'values'
+        return 3
+    def codes_get_double_element(self, gid, key, index):
+        assert key == 'values'
+        assert index == 1
+        return 27.25
+    def codes_get_array(self, gid, key):
+        raise AssertionError('DWD field decode must not allocate the full values array')
+    def codes_get(self, gid, key):
+        return {'shortName': '2t', 'paramId': 167, 'units': 'K'}.get(key)
+    def codes_release(self, gid):
+        pass
+
+original_eccodes = m._ECCODES
+m._ECCODES = FakeSingleValueEcCodes()
+with tempfile.NamedTemporaryFile() as sample:
+    sample.write(b'GRIB' + b'0' * 120)
+    sample.flush()
+    point = m.decode_dwd_with_grid(sample.name, 14.6, 121.0,
+                                   [14.0, 14.6, 15.0], [121.0, 121.0, 121.0],
+                                   grid_index=1)
+    assert point[0]['value'] == 27.25
+    assert point[0]['gridValueCount'] == 3
+    assert point[0]['samplingMethod'] == 'dwd_clat_clon_index_single_value'
+m._ECCODES = original_eccodes
+print('PASS: DWD selected-cell extraction uses ecCodes single-value accessor without materializing full values arrays.')
+
 # ECMWF failover defaults to multiple official mirrors, with bounded per-mirror time.
 assert m.ecmwf_sources() == ['aws', 'google', 'azure', 'ecmwf']
 assert 20 <= m.ecmwf_source_timeout_seconds() <= 38
@@ -81,22 +119,24 @@ def fake_http(url, target, timeout=35, attempts=3):
     return 124
 m.http_grib = fake_http
 m.decode_coordinate_values = lambda path: [14.0, 14.6, 15.0] if '_CLAT_' in path else [121.0, 121.0, 121.0]
-m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons: [{
+m.decode_dwd_with_grid = lambda path, lat, lon, grid_lats, grid_lons, grid_index=None: [{
     'shortName': 'mock', 'value': 1.0, 'sampleLatitude': grid_lats[1],
     'sampleLongitude': grid_lons[1], 'samplingMethod': 'dwd_clat_clon_index'
 }]
 m.aggregate = lambda fields: [{'date': '2026-12-29', 'temperature_2m_max': 28.0, 'temperature_2m_min': 25.0, 'precipitation_sum': 1.0, 'wind_speed_10m_max': 12.0, 'temperature_sample_count': 4, 'wind_sample_count': 4}]
 with tempfile.TemporaryDirectory() as tmp:
     result = m.dwd(14.6, 121.0, tmp)
-    assert result['requestedForecastFiles'] == 48
-    assert result['downloadedForecastFiles'] == 48
-    assert result['decodedForecastFiles'] == 48
+    assert result['requestedForecastFiles'] == 32
+    assert result['downloadedForecastFiles'] == 32
+    assert result['decodedForecastFiles'] == 32
     assert result['gridCoordinateFiles'] == 2
     assert result['gridCellCount'] == 3
     assert result['nearestGridIndex'] == 1
     assert result['coverageComplete'] is True
     assert result['downloadConcurrency'] == 6
-    assert result['downloadBytes'] == 50 * 124
+    assert result['downloadBytes'] == 34 * 124
+    assert result['forecastWindowHours'] == 48
+    assert result['dwdSamplingMode'] == 'single_native_grid_cell_value'
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps, m.http_grib = original_run_dirs, original_steps, original_http
 m.decode_coordinate_values, m.decode_dwd_with_grid, m.aggregate = original_grid_decode, original_field_decode, original_aggregate
