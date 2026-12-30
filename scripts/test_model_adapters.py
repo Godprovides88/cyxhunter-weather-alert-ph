@@ -14,7 +14,8 @@ spec.loader.exec_module(m)
 # ECMWF defaults to bounded failover across official mirrors.
 old_sources = os.environ.pop('ECMWF_SOURCES', None)
 assert m.ecmwf_sources() == ['aws', 'google', 'azure', 'ecmwf']
-assert m.ecmwf_source_timeout_seconds() == 32
+assert m.ecmwf_source_timeout_seconds() == 20
+assert m.ecmwf_total_timeout_seconds() == 75
 os.environ['ECMWF_SOURCES'] = 'ecmwf,aws,ecmwf,invalid'
 assert m.ecmwf_sources() == ['ecmwf', 'aws']
 os.environ['ECMWF_SOURCES'] = 'invalid'
@@ -68,8 +69,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert result['sourceMirror'] == 'ecmwf'
     assert result['sourceFallbacksAttempted'] == ['aws']
     assert len(result['downloads']) == 2
-    assert worker_calls[0][1]['timeout'] == 32
-    assert worker_calls[1][1]['timeout'] == 32
+    assert worker_calls[0][1]['timeout'] == 20
+    assert worker_calls[1][1]['timeout'] == 20
 m.subprocess.run = original_run
 if old_sources_env is None:
     os.environ.pop('ECMWF_SOURCES', None)

@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.26",
-  "description": "Philippine weather dashboard with isolated ECMWF mirror failover, DWD ICON single-cell native-grid extraction, validated NOAA ENSO monitoring, and direct multi-model consensus",
+  "version": "1.3.27",
+  "description": "Philippine weather dashboard with bounded ECMWF mirror failover, optimized DWD ICON native-grid extraction, validated NOAA ENSO monitoring, and direct multi-model consensus",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

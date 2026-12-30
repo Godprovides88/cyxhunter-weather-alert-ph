@@ -425,12 +425,21 @@ def ecmwf_sources():
 
 
 def ecmwf_source_timeout_seconds():
-    """Bound each mirror attempt so a stalled mirror cannot block failover."""
+    """Bound each mirror attempt while leaving time for later mirrors."""
     try:
-        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '32'))
+        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '20'))
     except (TypeError, ValueError):
-        configured = 32
-    return max(20, min(38, configured))
+        configured = 20
+    return max(10, min(30, configured))
+
+
+def ecmwf_total_timeout_seconds():
+    """Bound the complete sequential mirror failover window."""
+    try:
+        configured = int(os.environ.get('ECMWF_TOTAL_TIMEOUT_SECONDS', '75'))
+    except (TypeError, ValueError):
+        configured = 75
+    return max(30, min(120, configured))
 
 
 @contextlib.contextmanager
@@ -524,17 +533,26 @@ def ecmwf_source_attempt(source, lat, lon, tmp):
 
 
 def ecmwf(lat, lon, tmp):
-    """Try mirrors in separate child processes so stalled native/network calls can be killed."""
+    """Try isolated mirrors with per-source and whole-acquisition deadlines."""
     source_errors = []
     source_budget = ecmwf_source_timeout_seconds()
+    total_budget = ecmwf_total_timeout_seconds()
+    acquisition_started = time.monotonic()
     for source in ecmwf_sources():
-        adapter_log(f'ECMWF mirror={source} stage=started hardBudgetSeconds={source_budget}')
+        elapsed_before = time.monotonic() - acquisition_started
+        remaining = total_budget - elapsed_before
+        if remaining < 5:
+            source_errors.append(f'{source}: skipped; total ECMWF acquisition budget exhausted')
+            adapter_log(f'ECMWF mirror={source} stage=skipped reason=total-budget-exhausted')
+            break
+        attempt_budget = max(5, min(source_budget, int(remaining)))
+        adapter_log(f'ECMWF mirror={source} stage=started hardBudgetSeconds={attempt_budget} totalRemainingSeconds={remaining:.1f}')
         command = [sys.executable, str(Path(__file__).resolve()),
                    '_ecmwf_source_worker', source, str(lat), str(lon), str(tmp)]
         started = time.monotonic()
         try:
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=source_budget,
+                command, capture_output=True, text=True, timeout=attempt_budget,
                 check=False, env={**os.environ, 'TQDM_DISABLE':'1', 'PYTHONUNBUFFERED':'1'}
             )
             stderr = completed.stderr[-1800:]
@@ -552,13 +570,13 @@ def ecmwf(lat, lon, tmp):
             adapter_log(f'ECMWF mirror={source} stage=finished failed=False elapsedSeconds={time.monotonic()-started:.1f}')
             return result
         except subprocess.TimeoutExpired:
-            source_errors.append(f'{source}: hard timeout after {source_budget}s; worker terminated before failover')
-            adapter_log(f'ECMWF mirror={source} stage=hard-timeout elapsedSeconds={time.monotonic()-started:.1f}')
+            source_errors.append(f'{source}: hard timeout after {attempt_budget}s; worker terminated before failover')
+            adapter_log(f'ECMWF mirror={source} stage=hard-timeout budgetSeconds={attempt_budget} elapsedSeconds={time.monotonic()-started:.1f}')
         except Exception as exc:
             source_errors.append(f'{source}: worker error: {type(exc).__name__}: {exc}')
             adapter_log(f'ECMWF mirror={source} stage=finished failed=True elapsedSeconds={time.monotonic()-started:.1f}')
     detail = ' || '.join(source_errors[-4:]) or 'No configured ECMWF mirror could be used.'
-    raise RuntimeError(f"ECMWF Open Data acquisition failed across configured mirrors ({', '.join(ecmwf_sources())}): {detail}")
+    raise RuntimeError(f"ECMWF Open Data acquisition failed within {total_budget}s total budget across configured mirrors ({', '.join(ecmwf_sources())}): {detail}")
 
 def noaa_url(day, cycle, forecast_hour, lat, lon):
     filename = f'gfs.t{cycle:02d}z.pgrb2.0p25.f{forecast_hour:03d}'

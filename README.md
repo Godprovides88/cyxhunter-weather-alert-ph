@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.26
+# CYXHUNTER WEATHER ALERT PH — v1.3.27
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -537,3 +537,13 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Keeps temperature, precipitation and wind field failures isolated per file; unavailable fields are not fabricated or silently substituted.
 - Preserves the v1.3.25 CLAT/CLON nearest-cell selection, v1.3.24 ECMWF mirror isolation, NOAA GFS fallback, independent-model consensus threshold, free official data sources and Windy exclusion.
 - Offline tests verify single-value access without full-array retrieval, grid-size checks, 48-hour DWD acquisition orchestration and unchanged model pipeline behavior. Live DWD performance and decoded coverage must still be confirmed after deployment.
+
+
+## v1.3.27 — ECMWF acquisition reliability
+
+- Reduced the default per-mirror hard timeout to 20 seconds, while keeping it configurable through `ECMWF_SOURCE_TIMEOUT_SECONDS` (10–30 seconds).
+- Added a 75-second total ECMWF mirror-failover budget, configurable through `ECMWF_TOTAL_TIMEOUT_SECONDS` (30–120 seconds).
+- Stops trying additional mirrors when the total budget is exhausted, rather than allowing serial timeouts to consume the entire model request window.
+- Logs per-mirror time budgets, remaining total time, skipped mirrors, and hard-timeout outcomes.
+- Preserves process-isolated mirror workers and leaves NOAA GFS and DWD ICON acquisition independent.
+- No new paid services, AI APIs, or Windy integration.
