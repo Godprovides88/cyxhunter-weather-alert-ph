@@ -4,7 +4,7 @@ const client=fs.readFileSync('public/app.js','utf8');
 const docker=fs.readFileSync('Dockerfile','utf8');
 const pkg=require('../package.json');
 const assert=require('assert');
-assert.equal(pkg.version,'1.3.34');
+assert.equal(pkg.version,'1.3.35');
 assert.match(server,/const VENV_PYTHON = '\/opt\/venv\/bin\/python'/);
 assert.match(server,/fsSync\.existsSync\(VENV_PYTHON\) \? VENV_PYTHON/);
 assert.match(server,/const PYTHON_BIN = fsSync\.existsSync/);

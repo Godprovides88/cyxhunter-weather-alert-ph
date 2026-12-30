@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.34
+# CYXHUNTER WEATHER ALERT PH — v1.3.35
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -608,3 +608,10 @@ These are bounded timeout and observability changes; they do not guarantee upstr
 - PAGASA WRF and GSM remain excluded from consensus until a lawful, accessible, machine-readable numerical feed is verified.
 
 Source discovery: https://pubfiles.pagasa.dost.gov.ph/nms/wrf/ ; https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_pcp_swath_v2.html ; https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_850hPa.html
+
+## v1.3.35 – Pressure and wind detail
+- Added surface atmospheric pressure, wind direction and wind gusts to the Open-Meteo current/hourly forecast request.
+- Added sea-level pressure, wind-from direction and gust normalization to the MET Norway fallback when supplied by its forecast payload.
+- Added current-condition dashboard readings in hPa, compass direction/degrees and km/h gust speed.
+- Added hourly pressure/direction/gust arrays and daily maximum gust output where available.
+- Missing provider fields remain unavailable; no values are synthesized.

@@ -106,11 +106,12 @@ function metLocalDateTime(iso) {
 function normalizeMetNorway(payload) {
   const series=payload?.properties?.timeseries||[];
   if(!series.length) throw new Error('MET Norway returned no forecast time series.');
-  const hourly={time:[],temperature_2m:[],apparent_temperature:[],precipitation_probability:[],precipitation:[],rain:[],showers:[],relative_humidity_2m:[],weather_code:[],wind_speed_10m:[]};
+  const hourly={time:[],temperature_2m:[],apparent_temperature:[],precipitation_probability:[],precipitation:[],rain:[],showers:[],relative_humidity_2m:[],surface_pressure:[],weather_code:[],wind_speed_10m:[],wind_direction_10m:[],wind_gusts_10m:[]};
   const dayMap=new Map(), intervals=[];
   const points=series.map(item=>{
     const instant=item.data?.instant?.details||{}, start=Date.parse(item.time);
     const temp=Number(instant.air_temperature), wind=Number(instant.wind_speed), humidity=Number(instant.relative_humidity);
+    const pressure=Number(instant.air_pressure_at_sea_level), windDirection=Number(instant.wind_from_direction), windGust=Number(instant.wind_speed_of_gust);
     const candidates=[
       {hours:1,data:item.data?.next_1_hours},
       {hours:6,data:item.data?.next_6_hours},
@@ -118,7 +119,7 @@ function normalizeMetNorway(payload) {
     ].filter(x=>x.data?.details && Number.isFinite(Number(x.data.details.precipitation_amount)));
     const selected=candidates[0]||null;
     const symbol=selected?.data?.summary?.symbol_code||item.data?.next_6_hours?.summary?.symbol_code||'';
-    return {item,start,temp,wind,humidity,selected,symbol};
+    return {item,start,temp,wind,humidity,pressure,windDirection,windGust,selected,symbol};
   }).filter(x=>Number.isFinite(x.start)).sort((a,b)=>a.start-b.start);
 
   // Select the shortest available precipitation interval and reject overlaps.
@@ -158,16 +159,20 @@ function normalizeMetNorway(payload) {
     hourly.precipitation_probability.push(null);
     hourly.precipitation.push(hourlyAmount);hourly.rain.push(hourlyAmount);hourly.showers.push(null);
     hourly.relative_humidity_2m.push(Number.isFinite(point.humidity)?point.humidity:null);
+    hourly.surface_pressure.push(Number.isFinite(point.pressure)?point.pressure:null);
     hourly.weather_code.push(code);
     hourly.wind_speed_10m.push(Number.isFinite(point.wind)?point.wind*3.6:null);
-    if(!dayMap.has(date))dayMap.set(date,{temps:[],codes:[],wind:[]});
+    hourly.wind_direction_10m.push(Number.isFinite(point.windDirection)?point.windDirection:null);
+    hourly.wind_gusts_10m.push(Number.isFinite(point.windGust)?point.windGust*3.6:null);
+    if(!dayMap.has(date))dayMap.set(date,{temps:[],codes:[],wind:[],gust:[]});
     const d=dayMap.get(date);
     if(Number.isFinite(point.temp))d.temps.push(point.temp);
     d.codes.push(code);
     if(Number.isFinite(point.wind))d.wind.push(point.wind*3.6);
+    if(Number.isFinite(point.windGust))d.gust.push(point.windGust*3.6);
   }
   const days=[...dayMap.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
-  const daily={time:days.map(x=>x[0]),weather_code:[],temperature_2m_max:[],temperature_2m_min:[],apparent_temperature_max:[],apparent_temperature_min:[],sunrise:[],sunset:[],precipitation_sum:[],rain_sum:[],showers_sum:[],precipitation_probability_max:[],wind_speed_10m_max:[],et0_fao_evapotranspiration:[]};
+  const daily={time:days.map(x=>x[0]),weather_code:[],temperature_2m_max:[],temperature_2m_min:[],apparent_temperature_max:[],apparent_temperature_min:[],sunrise:[],sunset:[],precipitation_sum:[],rain_sum:[],showers_sum:[],precipitation_probability_max:[],wind_speed_10m_max:[],wind_gusts_10m_max:[],et0_fao_evapotranspiration:[]};
   for(const [date,d] of days){
     const rain=dateTotals.get(date);
     daily.weather_code.push(d.codes[0]??2);
@@ -179,11 +184,12 @@ function normalizeMetNorway(payload) {
     daily.rain_sum.push(rain===undefined?null:Number(rain.toFixed(2)));
     daily.showers_sum.push(null);daily.precipitation_probability_max.push(null);
     daily.wind_speed_10m_max.push(d.wind.length?Math.max(...d.wind):null);
+    daily.wind_gusts_10m_max.push(d.gust.length?Math.max(...d.gust):null);
     daily.et0_fao_evapotranspiration.push(null);
   }
   const now=Date.now();let ci=0,best=Infinity;
   hourly.time.forEach((t,i)=>{const delta=Math.abs(Date.parse(`${t}:00+08:00`)-now);if(delta<best){best=delta;ci=i;}});
-  const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:null,is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:null,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:null};
+  const current={time:hourly.time[ci],temperature_2m:hourly.temperature_2m[ci],relative_humidity_2m:hourly.relative_humidity_2m[ci],apparent_temperature:null,is_day:null,precipitation:hourly.precipitation[ci],rain:hourly.rain[ci],showers:null,weather_code:hourly.weather_code[ci],wind_speed_10m:hourly.wind_speed_10m[ci],wind_direction_10m:hourly.wind_direction_10m[ci],wind_gusts_10m:hourly.wind_gusts_10m[ci],surface_pressure:hourly.surface_pressure[ci]};
   return {latitude:payload.geometry?.coordinates?.[1],longitude:payload.geometry?.coordinates?.[0],timezone:'Asia/Manila',current,hourly,daily,_quality:{precipitationIntervals:intervals.length,precipitationMethod:'non-overlapping interval totals allocated by local-day overlap',apparentTemperature:'not supplied; omitted rather than copied from air temperature'}};
 }
 async function fetchMetNorway(lat,lon) {
@@ -317,9 +323,9 @@ app.get('/api/weather',async(req,res)=>{
   try {
     const params=new URLSearchParams({
       latitude:String(lat),longitude:String(lon),timezone:'Asia/Manila',forecast_days:'16',
-      current:'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,wind_speed_10m,wind_direction_10m',
-      hourly:'temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,relative_humidity_2m,weather_code,wind_speed_10m',
-      daily:'weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,moon_phase,precipitation_sum,rain_sum,showers_sum,precipitation_probability_max,wind_speed_10m_max,et0_fao_evapotranspiration'
+      current:'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure',
+      hourly:'temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure',
+      daily:'weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,moon_phase,precipitation_sum,rain_sum,showers_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,et0_fao_evapotranspiration'
     });
     const primaryUrl=`https://api.open-meteo.com/v1/forecast?${params}`;
     try {
