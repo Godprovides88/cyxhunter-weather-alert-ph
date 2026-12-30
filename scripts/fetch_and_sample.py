@@ -60,7 +60,7 @@ FORECAST_MAX_HOUR = max(24, min(120, int(os.environ.get('DIRECT_FORECAST_MAX_HOU
 FORECAST_HOURS = tuple(range(6, FORECAST_MAX_HOUR + 1, 6))
 # DWD's global native grid is large. Start with a 48-hour operational slice;
 # extend to 72 hours only after measured extraction performance is acceptable.
-DWD_FORECAST_MAX_HOUR = max(48, min(72, int(os.environ.get('DWD_FORECAST_MAX_HOUR', '48'))))
+DWD_FORECAST_MAX_HOUR = 48  # Fixed eight-step operational window until longer-range performance is validated.
 
 
 def http_grib(url, target, timeout=35, attempts=3):
@@ -762,15 +762,15 @@ def dwd(lat, lon, tmp):
         ('CLON', coord_step, coord_step_maps['CLON'][coord_step]),
     ]
     jobs = [(param, hour, step_maps[param][hour]) for param in params for hour in common_steps]
-    workers = max(2, min(8, int(os.environ.get('DWD_DOWNLOAD_WORKERS', '6'))))
+    workers = max(4, min(8, int(os.environ.get('DWD_DOWNLOAD_WORKERS', '8'))))
     downloaded, failures = [], []
     download_started = time.monotonic()
-    adapter_log(f'DWD stage=download started requestedFiles={len(jobs)} workers={workers} commonSteps={len(common_steps)}')
+    adapter_log(f'DWD stage=download started requestedFiles={len(jobs)} workers={workers} commonSteps={len(common_steps)} forecastWindowHours={DWD_FORECAST_MAX_HOUR} perFileTimeoutSeconds=15 retries=1')
 
     def fetch_one(job):
         param, hour, url = job
         target = Path(tmp) / f'dwd_{param}_{hour:03d}.grib2'
-        size = http_grib(url, target, timeout=20, attempts=2)
+        size = http_grib(url, target, timeout=15, attempts=1)
         return param, hour, str(target), size
 
     # Download concurrently, but decode sequentially. DWD ICON Global files
@@ -867,6 +867,8 @@ def dwd(lat, lon, tmp):
         'forecastWindowHours': min(FORECAST_MAX_HOUR, DWD_FORECAST_MAX_HOUR),
         'dwdSamplingMode': 'single_native_grid_cell_value',
         'dwdForecastMaxHour': DWD_FORECAST_MAX_HOUR,
+        'dwdDownloadWorkers': workers,
+        'dwdPerFileTimeoutSeconds': 15,
         'pointSamplingMethods': sorted({field.get('samplingMethod', 'dwd_clat_clon_index') for field in fields}),
         'downloadFailures': failures[:12],
     }

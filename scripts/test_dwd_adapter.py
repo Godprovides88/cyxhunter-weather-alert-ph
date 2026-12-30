@@ -133,9 +133,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert result['gridCellCount'] == 3
     assert result['nearestGridIndex'] == 1
     assert result['coverageComplete'] is True
-    assert result['downloadConcurrency'] == 6
+    assert result['downloadConcurrency'] == 8
     assert result['downloadBytes'] == 34 * 124
     assert result['forecastWindowHours'] == 48
+    assert result['dwdForecastMaxHour'] == 48
+    assert result['dwdDownloadWorkers'] == 8
+    assert result['dwdPerFileTimeoutSeconds'] == 15
     assert result['dwdSamplingMode'] == 'single_native_grid_cell_value'
     assert result['daily'][0]['date'] == '2026-12-29'
 m.dwd_run_dirs, m.dwd_steps, m.http_grib = original_run_dirs, original_steps, original_http

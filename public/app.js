@@ -69,9 +69,45 @@ async function loadAll(){
   else renderEnso({error:ensoResult.reason.message});
   loadSeasonal(generation,requestLat,requestLon,requestPlace);
   loadConsensus(generation,requestLat,requestLon);
+  loadPagasa(generation,requestPlace);
   if(generation!==state.loadGeneration)return;
   $('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';
 }
+
+async function loadPagasa(generation=state.loadGeneration,place=state.place){
+  const status=$('pagasaStatus'),box=$('pagasaBulletins');
+  if(!status||!box)return;
+  status.textContent='Retrieving official PAGASA public bulletins…';
+  try{
+    const municipality=String(place||'').split(',')[0].trim();
+    const response=await fetch('/api/pagasa?municity='+encodeURIComponent(municipality),{headers:{'Accept':'application/json'},signal:AbortSignal.timeout(25000)});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'PAGASA source unavailable');
+    if(generation!==state.loadGeneration)return;
+    renderUnifiedSources(null,data);
+    const pages=Array.isArray(data.pages)?data.pages:[];
+    const successful=pages.filter(p=>p.ok);
+    status.textContent=successful.length
+      ? `PAGASA public pages retrieved: ${successful.length}/${pages.length} · ${new Date(data.retrievedAt).toLocaleString('en-PH')}${data.tenDayApi?.configured?' · TenDay API token configured':''}`
+      : 'PAGASA public bulletin pages could not be retrieved. Use the official links below.';
+    box.innerHTML=pages.map(p=>`<div class="pagasa-item"><b>${escapeHtml(p.title)} · ${p.ok?'Available':'Unavailable'}</b><small>${escapeHtml(p.ok?(p.text||'No readable bulletin text was found on this page.'):p.error)}</small></div>`).join('');
+    if(data.tenDayForecast){
+      const summary=JSON.stringify(data.tenDayForecast).slice(0,1800);
+      box.insertAdjacentHTML('beforeend',`<div class="pagasa-item"><b>PAGASA TenDay forecast · ${data.tenDayApi?.municipality||'Selected municipality'}</b><small>${escapeHtml(summary)}</small></div>`);
+    }else if(!data.tenDayApi?.configured){
+      status.textContent+=' · Authenticated TenDay forecast feed not enabled (PAGASA token required).';
+    }
+  }catch(error){
+    if(generation!==state.loadGeneration)return;
+    renderUnifiedSources(null,{pages:[]});
+    status.textContent='PAGASA live extraction unavailable: '+error.message;
+    box.innerHTML='<div class="pagasa-item"><b>Official PAGASA sources</b><small>Open PANaHON and PAGASA bulletins using the official links below. No substitute forecast is presented as PAGASA data.</small></div>';
+  }
+}
+function escapeHtml(value=''){
+  return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
 function solarEvent(dateStr,lat,lon,isSunrise){
   const date=new Date(`${dateStr}T12:00:00Z`);if(!Number.isFinite(date.getTime()))return null;
   const n=Math.floor((Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())-Date.UTC(date.getUTCFullYear(),0,0))/86400000);
@@ -230,6 +266,25 @@ function consensusCell(x,unit=''){
   const spread=`${fmt(x.min,1)}–${fmt(x.max,1)}`;
   return `<b>${fmt(x.mean,1)}${unit}</b><small>Mean · range ${spread}</small>`;
 }
+let unifiedModelData=null,unifiedPagasaData=null;
+function renderUnifiedSources(modelData=null,pagasaData=null){
+  if(modelData)unifiedModelData=modelData;
+  if(pagasaData)unifiedPagasaData=pagasaData;
+  modelData=unifiedModelData;pagasaData=unifiedPagasaData;
+  const box=$('unifiedSourceCards');if(!box)return;
+  const models=(modelData?.models||[]);
+  const cards=[
+    ...models.map(m=>({name:m.name,detail:m.status==='available'?'Validated numerical forecast available':(m.error||'Unavailable'),ok:m.status==='available',type:'Numerical model'})),
+    {name:'Open-Meteo',detail:state.weather?`Dashboard weather provider · ${state.weather._meta?.provider==='Open-Meteo'?'active source':'not confirmed as active'}`:'Dashboard weather provider status pending',ok:Boolean(state.weather&&state.weather._meta?.provider==='Open-Meteo'),type:'Weather provider'},
+    {name:'MET Norway',detail:state.weather?`Fallback provider · ${state.weather._meta?.provider==='MET Norway'?'active source':'available as fallback'}`:'Fallback weather provider',ok:Boolean(state.weather&&state.weather._meta?.provider==='MET Norway'),type:'Weather provider'},
+    {name:'PAGASA',detail:pagasaData?(pagasaData.pages||[]).some(p=>p.ok)?'Official bulletin pages retrieved':'Official pages currently unavailable':'Official bulletin retrieval pending',ok:Boolean(pagasaData&&(pagasaData.pages||[]).some(p=>p.ok)),type:'Official Philippine source'}
+  ];
+  box.innerHTML=cards.map(c=>`<div class="unified-source-card"><span class="${c.ok?'ok':''}"></span><div><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.type)} · ${escapeHtml(c.detail)}</small></div></div>`).join('');
+  const available=cards.filter(c=>c.ok).length;
+  const status=$('unifiedSourceStatus');
+  if(status)status.textContent=`${available} of ${cards.length} sources currently reporting usable data or validated forecast output. Numerical consensus uses compatible independent model families only; official advisories are assessed separately.`;
+}
+
 async function loadConsensus(generation=state.loadGeneration,requestLat=state.lat,requestLon=state.lon){
   const status=$('consensusStatus');if(status)status.textContent='Fetching official model data…';
   $('consensusMeta').textContent='Checking independent forecast sources. ECMWF may be unavailable; available model data will be shown when the request completes.';
@@ -243,6 +298,7 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
     $('consensusCount').textContent=`${d.summary.availableModels}/${d.summary.requestedModels}`;
     status.textContent=d.summary.consensusLabel;
     $('consensusMeta').textContent=`${d.summary.availableModels} independent model(s) available · acquisition ${(Number(d.acquisitionElapsedMs||0)/1000).toFixed(1)}s · ${d._meta?.cached?'cached comparison':'retrieved '+new Date(d.generatedAt).toLocaleString('en-PH')}`;
+    renderUnifiedSources(d,null);
     $('modelStatusList').innerHTML=d.models.map(m=>`<div class="model-status"><span class="${m.status==='available'?'status-ok':'status-off'}"></span><div><b>${m.name}</b><small>${m.status==='available'?(m.stale?'Stale cached data · ':m.cacheStatus==='fresh_cache'?'Cached · ':'Live · ')+m.family:(m.error||'Unavailable')+(m.adapterDiagnostics?` · ${(m.adapterDiagnostics.elapsedMs/1000).toFixed(1)}s${m.adapterDiagnostics.timedOut?' timeout':''}`:'')}</small></div></div>`).join('');
     const rows=d.daily||[];
     const incompleteKeys=new Set((d.quality?.incompleteDays||[]).map(x=>`${x.model}|${x.date}`));
@@ -269,6 +325,6 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
 
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
-$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('consensusRefresh').addEventListener('click',loadConsensus);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('consensusRefresh').addEventListener('click',loadConsensus);$('pagasaRefresh')?.addEventListener('click',()=>loadPagasa(state.loadGeneration,state.place));$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a))});
 function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();

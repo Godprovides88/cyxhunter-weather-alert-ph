@@ -1,0 +1,12 @@
+const assert = require('assert');
+const { PAGE_SOURCES, extractPageText } = require('../lib/pagasa');
+assert.strictEqual(PAGE_SOURCES.length, 2);
+assert(PAGE_SOURCES.every(source => source.url.startsWith('https://') && source.url.includes('pagasa.dost.gov.ph')));
+const html = `<html><head><style>.x{}</style><script>alert(1)</script></head><body><nav>Home</nav><h1>Severe Weather Bulletin</h1><p>Issued at 5:00 AM</p><p>Heavy rainfall over Metro Manila &amp; nearby provinces.</p></body></html>`;
+const text = extractPageText(html);
+assert(text.includes('Severe Weather Bulletin'));
+assert(text.includes('Issued at 5:00 AM'));
+assert(text.includes('Heavy rainfall over Metro Manila & nearby provinces.'));
+assert(!text.includes('alert(1)'));
+assert(!text.includes('.x{}'));
+console.log('PASS: PAGASA bulletin HTML extraction strips scripts/styles and preserves readable bulletin text.');

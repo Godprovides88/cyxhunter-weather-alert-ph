@@ -1,0 +1,12 @@
+const assert=require('assert');
+const fs=require('fs');
+const html=fs.readFileSync('public/index.html','utf8');
+const client=fs.readFileSync('public/app.js','utf8');
+const pkg=require('../package.json');
+assert.strictEqual(pkg.version,'1.3.29');
+assert(html.includes('Unified multi-source weather assessment'));
+assert(html.includes('unifiedSourceCards'));
+assert(client.includes('function renderUnifiedSources'));
+assert(client.includes('Numerical consensus uses compatible independent model families only'));
+assert(html.includes('PAGASA observations inform current conditions'));
+console.log('PASS: unified source panel is present and PAGASA is separated from numerical model averaging.');

@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.27
+# CYXHUNTER WEATHER ALERT PH — v1.3.29
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -539,7 +539,7 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Offline tests verify single-value access without full-array retrieval, grid-size checks, 48-hour DWD acquisition orchestration and unchanged model pipeline behavior. Live DWD performance and decoded coverage must still be confirmed after deployment.
 
 
-## v1.3.27 — ECMWF acquisition reliability
+## v1.3.29 — ECMWF acquisition reliability
 
 - Reduced the default per-mirror hard timeout to 20 seconds, while keeping it configurable through `ECMWF_SOURCE_TIMEOUT_SECONDS` (10–30 seconds).
 - Added a 75-second total ECMWF mirror-failover budget, configurable through `ECMWF_TOTAL_TIMEOUT_SECONDS` (30–120 seconds).
@@ -547,3 +547,26 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Logs per-mirror time budgets, remaining total time, skipped mirrors, and hard-timeout outcomes.
 - Preserves process-isolated mirror workers and leaves NOAA GFS and DWD ICON acquisition independent.
 - No new paid services, AI APIs, or Windy integration.
+
+
+## v1.3.29 – DWD optimization and PAGASA integration
+
+- Reduced the DWD ICON adapter process timeout ceiling from 300 seconds to 180 seconds.
+- Kept DWD ICON Global on a fixed 48-hour / eight-step operational extraction window.
+- Increased default DWD concurrent file downloads to eight workers (configurable within 4–8).
+- Reduced DWD per-file download timeout to 15 seconds with one attempt, and added extraction diagnostics.
+- Added `/api/pagasa` to retrieve and extract readable text from PAGASA's public severe-weather and tropical-cyclone bulletin pages.
+- Added a PAGASA official monitoring panel with source status, bulletin excerpts, and links to PANaHON observations and official PAGASA products.
+- Added optional `PAGASA_API_TOKEN` support for the authenticated TenDay forecast API. This feed is not called unless an approved token is configured; public bulletin extraction remains available without a token.
+- PAGASA bulletins and observations are kept separate from numerical model consensus and are never counted as an additional independent model.
+
+
+## v1.3.29 – Unified multi-source weather assessment
+
+- Replaced the standalone PAGASA monitoring card with a unified multi-source assessment panel.
+- Presents numerical models (ECMWF IFS, NOAA GFS, DWD ICON), dashboard weather providers (Open-Meteo and MET Norway), and PAGASA official bulletins in one source-status view.
+- Displays source availability and concise source-specific status.
+- Keeps numerical forecast consensus limited to compatible variables from validated independent model families.
+- Keeps PAGASA bulletins and warnings in the official hazard-assessment layer; they are not averaged as numerical forecast values or counted as an independent numerical model.
+- Clearly distinguishes weather-provider availability from independently validated model availability to avoid double-counting provider/model overlap.
+- Preserves PAGASA public bulletin extraction and optional authorized TenDay API integration.
