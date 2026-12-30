@@ -427,19 +427,19 @@ def ecmwf_sources():
 def ecmwf_source_timeout_seconds():
     """Bound each mirror attempt while leaving time for later mirrors."""
     try:
-        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '20'))
+        configured = int(os.environ.get('ECMWF_SOURCE_TIMEOUT_SECONDS', '12'))
     except (TypeError, ValueError):
-        configured = 20
-    return max(10, min(30, configured))
+        configured = 12
+    return max(8, min(20, configured))
 
 
 def ecmwf_total_timeout_seconds():
     """Bound the complete sequential mirror failover window."""
     try:
-        configured = int(os.environ.get('ECMWF_TOTAL_TIMEOUT_SECONDS', '75'))
+        configured = int(os.environ.get('ECMWF_TOTAL_TIMEOUT_SECONDS', '65'))
     except (TypeError, ValueError):
-        configured = 75
-    return max(30, min(120, configured))
+        configured = 65
+    return max(30, min(90, configured))
 
 
 @contextlib.contextmanager
@@ -862,6 +862,7 @@ def dwd(lat, lon, tmp):
         'stepDiscoverySeconds': step_discovery_seconds,
         'downloadSeconds': download_seconds,
         'decodeSeconds': decode_seconds,
+        'averageDecodeSecondsPerFile': round(decode_seconds / max(1, len(forecast_downloaded)), 2),
         'downloadConcurrency': workers,
         'sourceGrid': 'DWD ICON Global native unstructured grid; nearest cell selected from separate official CLAT/CLON GRIB fields',
         'forecastWindowHours': min(FORECAST_MAX_HOUR, DWD_FORECAST_MAX_HOUR),

@@ -524,8 +524,8 @@ const crypto = require('crypto');
 const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
-const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:180000};
-const MODEL_DIAGNOSTIC_VERSION = '1.3.31';
+const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:300000};
+const MODEL_DIAGNOSTIC_VERSION = '1.3.32';
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
@@ -539,15 +539,15 @@ async function runGribAdapter(model, lat, lon) {
   let stdout='',stderr='';
   const startedAt=Date.now();
   const timeoutEnv=model.id==='ecmwf_ifs'?'ECMWF_ADAPTER_TIMEOUT_MS':model.id==='dwd_icon'?'DWD_ADAPTER_TIMEOUT_MS':'NOAA_ADAPTER_TIMEOUT_MS';
-  const timeoutCap=model.id==='dwd_icon'?180000:300000;
+  const timeoutCap=model.id==='dwd_icon'?300000:300000;
   const timeoutMs=Math.max(30000,Math.min(timeoutCap,Number(process.env[timeoutEnv]||MODEL_TIMEOUT_DEFAULTS[model.id]||120000)));
   try {
     ({stdout,stderr}=await execFileAsync(PYTHON_BIN,[
       path.join(__dirname,'scripts','fetch_and_sample.py'),model.id,String(lat),String(lon)
     ],{
       // Keep the dashboard responsive when an upstream model is rate-limited.
-      // ECMWF Open Data can reject or stall requests during connection-limit events;
-      // NOAA receives a longer window for its multi-file GFS acquisition.
+      // DWD requires additional time after its multi-file download for native-grid
+      // ecCodes extraction; the 300-second cap is bounded and exposed in diagnostics.
       timeout:timeoutMs,
       maxBuffer:4*1024*1024,
       env:{...process.env,TQDM_DISABLE:'1',PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1'}

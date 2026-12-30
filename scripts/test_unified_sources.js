@@ -3,7 +3,7 @@ const fs=require('fs');
 const html=fs.readFileSync('public/index.html','utf8');
 const client=fs.readFileSync('public/app.js','utf8');
 const pkg=require('../package.json');
-assert.strictEqual(pkg.version,'1.3.31');
+assert.strictEqual(pkg.version,'1.3.32');
 assert(html.includes('Unified multi-source weather assessment'));
 assert(html.includes('unifiedSourceCards'));
 assert(client.includes('function renderUnifiedSources'));

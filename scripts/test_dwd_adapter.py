@@ -95,7 +95,7 @@ print('PASS: DWD selected-cell extraction uses ecCodes single-value accessor wit
 
 # ECMWF failover defaults to multiple official mirrors, with bounded per-mirror time.
 assert m.ecmwf_sources() == ['aws', 'google', 'azure', 'ecmwf']
-assert 20 <= m.ecmwf_source_timeout_seconds() <= 38
+assert 8 <= m.ecmwf_source_timeout_seconds() <= 20
 print('PASS: DWD unstructured-grid iterator sampling fallback and bounded ECMWF mirror list.')
 
 

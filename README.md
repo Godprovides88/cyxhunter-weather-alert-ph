@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.31
+# CYXHUNTER WEATHER ALERT PH — v1.3.32
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -572,7 +572,7 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Preserves PAGASA public bulletin extraction and optional authorized TenDay API integration.
 
 
-## v1.3.31 – Provider data added to direct model comparison
+## v1.3.32 – Provider data added to direct model comparison
 
 - Added a separate daily forecast table for the active dashboard weather provider inside Direct model forecast comparison.
 - Displays provider daily high and low temperature, precipitation and maximum wind alongside the direct GRIB2 model consensus table.
@@ -582,6 +582,17 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Corrected the unavailable model-count placeholder to show three configured direct numerical models.
 
 
-## v1.3.31 model diagnostics
+## v1.3.32 model diagnostics
 
 Per-model status now exposes retrieval duration, decoded/requested file coverage, missing forecast steps, timeout state, and sample counts. The comparison panel surfaces concise file-coverage and missing-step details. These diagnostics explain source failures without claiming that unavailable models have been repaired; only validated model output contributes to consensus.
+
+
+## v1.3.32 – ECMWF failover and DWD processing headroom
+
+- Reduced the default hard timeout per ECMWF mirror to 12 seconds (configurable, bounded 8–20 seconds) so failed mirrors do not consume the entire failover window.
+- Set the total ECMWF acquisition budget to 65 seconds (configurable, bounded 30–90 seconds).
+- Increased the DWD adapter process budget from 180 to 300 seconds because live diagnostics showed all 34 files downloaded but native-grid extraction and ecCodes processing exceeded the previous deadline.
+- Added average per-file DWD decode duration to retrieval diagnostics.
+- NOAA GFS acquisition logic and provider forecast comparison remain unchanged.
+
+These are bounded timeout and observability changes; they do not guarantee upstream ECMWF availability or DWD completion. Live source verification remains required.
