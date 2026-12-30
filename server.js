@@ -218,7 +218,7 @@ function validCoords(lat,lon) {
 }
 app.get('/api/health',(_req,res)=>res.json({
   ok:true,app:'CYXHUNTER WEATHER ALERT PH',version:APP_VERSION,runtime:'docker',decoder:'ecCodes',
-  time:new Date().toISOString(),pythonExecutable:PYTHON_BIN,cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],pagasaNumericalModels:[{name:'PAGASA-WRF 12 km',status:'not_connected'},{name:'PAGASA-WRF 3 km',status:'not_connected'},{name:'PAGASA Global Spectral Model',status:'not_connected'}],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
+  time:new Date().toISOString(),pythonExecutable:PYTHON_BIN,cacheEntries:cache.size,activeRequests:inFlight.size,weatherProviders:['Open-Meteo','MET Norway'],pagasaNumericalModels:[{name:'PAGASA-WRF 12 km',status:'visual_products_available_numerical_feed_unverified',source:'PAGASA public WRF D01 products'},{name:'PAGASA-WRF 3 km',status:'visual_products_available_numerical_feed_unverified',source:'PAGASA public WRF D02 products'},{name:'PAGASA Global Spectral Model',status:'numerical_feed_not_verified'}],consensusModels:['ECMWF IFS','NOAA GFS','DWD ICON'],consensusMode:'direct-grib2-adapters'
 }));
 
 
@@ -460,12 +460,12 @@ const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
 const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:300000};
-const MODEL_DIAGNOSTIC_VERSION = '1.3.33';
+const MODEL_DIAGNOSTIC_VERSION = '1.3.34';
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
   {id:'dwd_icon',name:'DWD ICON Global',family:'DWD',source:'DWD Open Data',enabled:true},
-  {id:'jma_gsm',name:'JMA GSM',family:'JMA',source:'JMA official data service',enabled:false}
+  {id:'jma_gsm',name:'JMA GSM (external; not PAGASA)',family:'JMA',source:'JMA official data service',enabled:false}
 ];
 async function runGribAdapter(model, lat, lon) {
   const key=`grib:${model.id}:${lat.toFixed(2)}:${lon.toFixed(2)}`;

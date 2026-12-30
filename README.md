@@ -1,4 +1,4 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.33
+# CYXHUNTER WEATHER ALERT PH — v1.3.34
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 
@@ -572,7 +572,7 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Preserves PAGASA public bulletin extraction and optional authorized TenDay API integration.
 
 
-## v1.3.33 – Provider data added to direct model comparison
+## v1.3.34 – Provider data added to direct model comparison
 
 - Added a separate daily forecast table for the active dashboard weather provider inside Direct model forecast comparison.
 - Displays provider daily high and low temperature, precipitation and maximum wind alongside the direct GRIB2 model consensus table.
@@ -582,12 +582,12 @@ DWD ICON publishes native unstructured-grid cell-centre coordinates separately a
 - Corrected the unavailable model-count placeholder to show three configured direct numerical models.
 
 
-## v1.3.33 model diagnostics
+## v1.3.34 model diagnostics
 
 Per-model status now exposes retrieval duration, decoded/requested file coverage, missing forecast steps, timeout state, and sample counts. The comparison panel surfaces concise file-coverage and missing-step details. These diagnostics explain source failures without claiming that unavailable models have been repaired; only validated model output contributes to consensus.
 
 
-## v1.3.33 – ECMWF failover and DWD processing headroom
+## v1.3.34 – ECMWF failover and DWD processing headroom
 
 - Reduced the default hard timeout per ECMWF mirror to 12 seconds (configurable, bounded 8–20 seconds) so failed mirrors do not consume the entire failover window.
 - Set the total ECMWF acquisition budget to 65 seconds (configurable, bounded 30–90 seconds).
@@ -596,3 +596,15 @@ Per-model status now exposes retrieval duration, decoded/requested file coverage
 - NOAA GFS acquisition logic and provider forecast comparison remain unchanged.
 
 These are bounded timeout and observability changes; they do not guarantee upstream ECMWF availability or DWD completion. Live source verification remains required.
+
+
+## v1.3.34 – PAGASA WRF product discovery and source clarification
+
+- Added direct links to PAGASA public WRF D01 (12 km) and D02 (3 km) rendered forecast map products.
+- Clarified that the publicly exposed pages inspected provide rendered PNG forecast maps, not a verified machine-readable GRIB2/grid feed. These images are reference-only and are not digitized or counted in numerical consensus.
+- Updated health metadata to distinguish WRF visual products being available from numerical-feed validation.
+- Clarified that JMA GSM is an external Japanese model and is not PAGASA Global Spectral Model.
+- Removed the generic PAGASA homepage link from the numerical source panel.
+- PAGASA WRF and GSM remain excluded from consensus until a lawful, accessible, machine-readable numerical feed is verified.
+
+Source discovery: https://pubfiles.pagasa.dost.gov.ph/nms/wrf/ ; https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_pcp_swath_v2.html ; https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_850hPa.html

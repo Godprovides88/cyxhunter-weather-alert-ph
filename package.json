@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.3.33",
-  "description": "Philippine unified weather intelligence dashboard with optimized ECMWF failover, extended DWD processing window, validated numerical consensus, provider forecasts, and numerical model readiness",
+  "version": "1.3.34",
+  "description": "Philippine weather intelligence dashboard with numerical model diagnostics, PAGASA WRF product discovery, validated consensus, and provider forecasts",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

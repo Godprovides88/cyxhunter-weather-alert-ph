@@ -4,7 +4,7 @@ const html=fs.readFileSync('public/index.html','utf8');
 const client=fs.readFileSync('public/app.js','utf8');
 const server=fs.readFileSync('server.js','utf8');
 const pkg=require('../package.json');
-assert.strictEqual(pkg.version,'1.3.33');
+assert.strictEqual(pkg.version,'1.3.34');
 assert(html.includes('Numerical model source availability'));
 assert(html.includes('PAGASA WRF 12 km, WRF 3 km and Global Spectral Model'));
 assert(!html.includes('PAGASA Severe Weather Bulletin'));
@@ -16,3 +16,9 @@ assert(client.includes('PAGASA Global Spectral Model'));
 assert(client.includes('excluded from consensus'));
 assert(html.includes('Additional available weather-provider data'));
 console.log('PASS: PAGASA bulletin integration removed; numerical model readiness is shown without inventing forecast data.');
+
+assert(html.includes('WRF 12 km / 3 km rainfall maps'));
+assert(html.includes('rendered map images'));
+assert(html.includes('not a PAGASA model'));
+assert(!html.includes('PAGASA official website'));
+assert(server.includes('visual_products_available_numerical_feed_unverified'));

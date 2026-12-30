@@ -260,14 +260,14 @@ function renderUnifiedSources(modelData=null){
     ...models.map(m=>({name:m.name,detail:m.status==='available'?'Validated numerical forecast available':(m.error||'Unavailable'),ok:m.status==='available',type:'Numerical model'})),
     {name:'Open-Meteo',detail:state.weather?`Dashboard weather provider · ${state.weather._meta?.provider==='Open-Meteo'?'active source':'not confirmed as active'}`:'Dashboard weather provider status pending',ok:Boolean(state.weather&&state.weather._meta?.provider==='Open-Meteo'),type:'Weather provider'},
     {name:'MET Norway',detail:state.weather?`Fallback provider · ${state.weather._meta?.provider==='MET Norway'?'active source':'available as fallback'}`:'Fallback weather provider',ok:Boolean(state.weather&&state.weather._meta?.provider==='MET Norway'),type:'Weather provider'},
-    {name:'PAGASA-WRF 12 km',detail:'Numerical feed not connected; excluded from consensus',ok:false,type:'PAGASA numerical model'},
-    {name:'PAGASA-WRF 3 km',detail:'Numerical feed not connected; excluded from consensus',ok:false,type:'PAGASA numerical model'},
-    {name:'PAGASA Global Spectral Model',detail:'Numerical feed not connected; excluded from consensus',ok:false,type:'PAGASA numerical model'}
+    {name:'PAGASA-WRF 12 km',detail:'Public rendered forecast maps found; machine-readable numerical grid feed not verified, excluded from consensus',ok:false,type:'PAGASA numerical model'},
+    {name:'PAGASA-WRF 3 km',detail:'Public rendered forecast maps found; machine-readable numerical grid feed not verified, excluded from consensus',ok:false,type:'PAGASA numerical model'},
+    {name:'PAGASA Global Spectral Model',detail:'Machine-readable numerical feed not verified; excluded from consensus',ok:false,type:'PAGASA numerical model'}
   ];
   box.innerHTML=cards.map(c=>`<div class="unified-source-card"><span class="${c.ok?'ok':''}"></span><div><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.type)} · ${escapeHtml(c.detail)}</small></div></div>`).join('');
   const available=cards.filter(c=>c.ok).length;
   const status=$('unifiedSourceStatus');
-  if(status)status.textContent=`${available} of ${cards.length} sources currently reporting usable data or validated forecast output. Numerical consensus uses only compatible independent model families with validated data. PAGASA numerical products are shown as pending until an accessible data feed is connected.`;
+  if(status)status.textContent=`${available} of ${cards.length} sources currently reporting usable data or validated forecast output. Numerical consensus uses only compatible independent model families with validated data. PAGASA WRF rendered map products are linked for reference only; no raster values are treated as numerical grid data. PAGASA models remain excluded until a machine-readable numerical feed is connected and validated.`;
 }
 
 async function loadConsensus(generation=state.loadGeneration,requestLat=state.lat,requestLon=state.lon){
