@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.4.1",
-  "description": "Philippine weather intelligence dashboard with improved shareable weather graphics and social captions",
+  "version": "1.4.2",
+  "description": "Philippine weather intelligence dashboard with improved shareable weather graphics, captions and caption viewport handling",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

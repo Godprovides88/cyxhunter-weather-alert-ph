@@ -1,6 +1,6 @@
-# CYXHUNTER WEATHER ALERT PH — v1.4.1
+# CYXHUNTER WEATHER ALERT PH — v1.4.2
 
-## v1.4.1 – Weather Infographic Enhancement
+## v1.4.2 – Caption Viewport Fix
 
 - Improved missing-data handling in 9:16 weather graphics: unavailable gusts and other optional measurements are omitted rather than printed as placeholder values.
 - Replaced unavailable apparent-temperature output with a clearly labeled estimated heat index when the available temperature and humidity support the calculation.
@@ -16,7 +16,7 @@
 - Added mobile navigation for the monitoring sections.
 - Added lightweight in-memory API throttling and a stricter request limit for resource-intensive direct model comparisons.
 - Improved the main refresh lifecycle so the refresh control is restored after handled request/render errors.
-- Synchronized package, visible application, and model diagnostic version reporting to v1.4.0 (updated to v1.4.1 in the current release).
+- Synchronized package, visible application, and model diagnostic version reporting to v1.4.0 (updated to v1.4.2 in the current release).
 - Retained the existing free-data providers and independent model acquisition pipeline. No Windy integration or paid AI API was added.
 
 
