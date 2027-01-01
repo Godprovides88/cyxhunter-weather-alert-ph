@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#071426"><meta name="description" content="Cyxhunter Weather Alert PH — Philippine weather, rainfall accumulation and climate monitoring.">
-  <title>CYXHUNTER WEATHER ALERT PH v1.4.2</title>
+  <title>CYXHUNTER WEATHER ALERT PH v1.5.0</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -19,6 +19,8 @@
       <a href="#rainfall"><span>◉</span> Rainfall forecast</a>
       <a href="#temperature"><span>♨</span> Temperature & heat</a>
       <a href="#share-studio"><span>↗</span> Shareable weather report</a>
+      <a href="#typhoon-center"><span>◉</span> Typhoon intelligence</a>
+      <a href="#provincial-rainfall"><span>▥</span> Provincial rainfall</a>
       <a href="#consensus"><span>◎</span> Model consensus</a>
       <a href="#climate"><span>◌</span> El Niño / La Niña</a>
       <a href="#impacts"><span>⌁</span> Climate impacts</a>
@@ -75,6 +77,23 @@
       <article class="panel seasonal-panel"><div class="card-head"><div><h3>Seasonal climate outlook</h3><small class="muted">Monthly rainfall, model-normal comparison, anomalies and temperature</small></div><span class="chart-tag">RETURNED MONTHS ONLY</span></div><canvas id="seasonChart" height="95"></canvas><div id="seasonTable"></div><p class="small-note" id="seasonNote">Seasonal projections are probabilistic area-scale guidance, not deterministic local forecasts. Model climatology is calculated from forecast minus anomaly; the sampled grid point may differ from your selected coordinates.</p></article>
     </section>
     <section class="section" id="impacts"><div class="section-head"><div><div class="eyebrow">PREPAREDNESS INTELLIGENCE</div><h2>Climate impact watch</h2></div></div><div class="impact-grid"><article class="panel impact-tile"><span class="mini-icon orange">♨</span><h3>Heat exposure</h3><p>Use forecast apparent temperature as an indicator only. Check official PAGASA heat-index bulletins for public warnings.</p><a href="https://www.pagasa.dost.gov.ph/climate/climate-monitoring" target="_blank" rel="noopener">PAGASA climate monitoring ↗</a></article><article class="panel impact-tile"><span class="mini-icon blue">☷</span><h3>Rainfall deficit</h3><p>Compare observed rainfall against local climatological normals before identifying a drought or dry spell.</p><a href="https://www.pagasa.dost.gov.ph/climate/climate-monitoring" target="_blank" rel="noopener">Climate monitoring ↗</a></article><article class="panel impact-tile"><span class="mini-icon green">♧</span><h3>Agriculture & water</h3><p>Persistent rainfall deficits may affect crops, irrigation and water supply. Consult local agencies before operational decisions.</p><a href="https://www.da.gov.ph/" target="_blank" rel="noopener">Department of Agriculture ↗</a></article></div></section>
+    <section class="section" id="typhoon-center">
+      <div class="section-head"><div><div class="eyebrow">OFFICIAL CYCLONE INFORMATION</div><h2>Philippine typhoon intelligence</h2><p class="section-sub">PAGASA bulletin monitor. Official bulletins remain the authority for cyclone positions, wind signals and warnings.</p></div><button class="btn btn-outline" id="refreshTyphoonBtn">↻ Refresh bulletin</button></div>
+      <article class="panel typhoon-panel">
+        <div class="typhoon-status-row"><span class="pill" id="typhoonStatus">Checking PAGASA bulletins…</span><small class="muted" id="typhoonCheckedAt">Waiting for source check</small></div>
+        <p id="typhoonNotice" class="typhoon-notice">Retrieving public PAGASA tropical cyclone bulletin pages.</p>
+        <div id="typhoonBulletins" class="typhoon-bulletins"><div class="skeleton"></div></div>
+        <p class="small-note">This section monitors published PAGASA bulletin text. It does not independently calculate a cyclone track, landfall probability or wind signal. Follow the latest PAGASA bulletin and local authorities.</p>
+      </article>
+    </section>
+    <section class="section" id="provincial-rainfall">
+      <div class="section-head"><div><div class="eyebrow">NATIONAL RAINFALL SCREENING</div><h2>Provincial rainfall outlook</h2><p class="section-sub">Highest forecast 72-hour rainfall among selected Philippine reference cities.</p></div><button class="btn btn-outline" id="refreshRainRankBtn">↻ Refresh ranking</button></div>
+      <article class="panel">
+        <div class="rain-rank-meta"><span class="chart-tag">MODEL FORECAST · NOT OBSERVED RAINFALL</span><small id="rainRankUpdated" class="muted">Waiting for forecast data</small></div>
+        <div id="rainRankList" class="rain-rank-list"><div class="skeleton"></div></div>
+        <p class="small-note">This is a screening of 12 reference cities, not every Philippine province. Rankings can change as forecasts update and do not by themselves indicate flooding. Check PAGASA and local disaster-risk offices for official advisories.</p>
+      </article>
+    </section>
     <section class="section" id="map"><div class="section-head"><div><div class="eyebrow">LOCATION-BASED MONITORING</div><h2>Philippines weather map</h2><p class="section-sub">Select a point on the map to load a local forecast.</p></div></div><article class="panel map-panel"><div id="weatherMap"></div><div class="map-caption"><span><i class="map-dot"></i> Selected forecast point</span><span>Map © OpenStreetMap contributors</span></div></article></section>
     <section class="section" id="sources"><div class="section-head"><div><div class="eyebrow">DATA PROVENANCE</div><h2>Sources & limitations</h2></div></div><div class="panel sources-panel"><div><b>Weather forecast & daily accumulation</b><span>Open-Meteo Forecast API · forecast model data</span><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener">Documentation ↗</a></div><div><b>Multi-model comparison</b><span>ECMWF IFS · NOAA GFS · DWD ICON (direct GRIB2 adapters); JMA GSM is a separate external model and is not a PAGASA model</span><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener">Model API documentation ↗</a></div><div><b>Seasonal forecast</b><span>Open-Meteo Seasonal API · ECMWF SEAS5 where available</span><a href="https://open-meteo.com/en/docs/seasonal-forecast-api" target="_blank" rel="noopener">Documentation ↗</a></div><div><b>ENSO / RONI</b><span>NOAA Climate Prediction Center Relative Oceanic Niño Index</span><a href="https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt" target="_blank" rel="noopener">RONI data ↗</a></div><div><b>ENSO / MEI v2</b><span>NOAA Physical Sciences Laboratory Multivariate ENSO Index</span><a href="https://psl.noaa.gov/data/correlation/meiv2.data" target="_blank" rel="noopener">MEI v2 data ↗</a></div><div><b>ENSO / legacy ONI</b><span>NOAA Climate Prediction Center historical Oceanic Niño Index</span><a href="https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt" target="_blank" rel="noopener">ONI data ↗</a></div><div><b>PAGASA numerical model products</b><span>WRF D01 12 km and D02 3 km public forecast map products; numerical grid feed not yet verified</span><a href="https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_pcp_swath_v2.html" target="_blank" rel="noopener">WRF rainfall products ↗</a></div><div class="disclaimer"><b>Important</b><p>This dashboard is an informational monitoring tool, not an official warning service. Weather models can change; forecasts have uncertainty. Rainfall accumulation is the sum of forecast daily precipitation and does not directly indicate flood depth. ENSO screening does not replace PAGASA's official ENSO assessment. Seasonal projections are probabilistic, not precise local forecasts.</p></div></div></section>
     <footer><span class="footer-brand">CYXHUNTER WEATHER ALERT PH</span><span class="footer-purpose">Weather awareness · Climate monitoring · Public preparedness</span><span class="footer-credit"><small>Developed by Mark Louie Dolot</small></span></footer>

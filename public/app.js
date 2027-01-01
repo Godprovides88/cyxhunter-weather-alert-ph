@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{}, loadGeneration:0 };
+const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{}, rainRankLayer:null, loadGeneration:0 };
 
 // Keep every visible version label synchronized with the deployed server version.
 async function syncAppVersion(){
@@ -354,9 +354,47 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
   }
 }
 
+
+function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function rainfallBand(mm){return mm>=100?'Very high':mm>=50?'High':mm>=20?'Moderate':'Lower';}
+function renderRainfallRanking(data){
+  const list=$('rainRankList');if(!list)return;
+  if(!data?.locations?.length){list.innerHTML='<p class="muted">No provincial rainfall forecast is currently available.</p>';return;}
+  const max=Math.max(1,...data.locations.map(x=>Number(x.rain72)||0));
+  list.innerHTML=data.locations.slice(0,10).map((x,i)=>`<div class="rain-rank-item"><div class="rain-rank-place"><b><span class="rank-number">${i+1}</span>${escapeHtml(x.name)}</b><small>${escapeHtml(x.province)}</small></div><div class="rain-rank-bar-wrap"><div class="rain-rank-bar"><i style="width:${Math.max(0,Math.min(100,(Number(x.rain72)/max)*100))}%"></i></div><small>${rainfallBand(Number(x.rain72))} · ${Number(x.rain24).toFixed(1)} mm / 24h</small></div><strong>${Number(x.rain72).toFixed(1)} <small>mm / 72h</small></strong></div>`).join('');
+  $('rainRankUpdated').textContent=`${data.source} · ${data.stale?'Cached forecast · ':''}Updated ${new Date(data.updatedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'})} PHT`;
+  if(state.map){
+    if(state.rainRankLayer)state.map.removeLayer(state.rainRankLayer);
+    state.rainRankLayer=L.layerGroup(data.locations.map((x,i)=>{
+      const value=Number(x.rain72),color=value>=100?'#e45d5d':value>=50?'#e69b45':value>=20?'#e6c65b':'#46b8d5';
+      return L.circleMarker([x.lat,x.lon],{radius:7,weight:2,color,fillColor:color,fillOpacity:.75})
+        .bindPopup(`<b>${escapeHtml(x.name)}, ${escapeHtml(x.province)}</b><br>72-hour forecast: ${value.toFixed(1)} mm<br>24-hour forecast: ${Number(x.rain24).toFixed(1)} mm<br><small>Open-Meteo forecast guidance</small>`);
+    })).addTo(state.map);
+  }
+}
+async function loadRainfallRanking(){
+  const button=$('refreshRainRankBtn');if(button){button.disabled=true;button.textContent='↻ Loading…';}
+  try{const data=await getJSON('/api/rainfall-ranking',{timeoutMs:30000});renderRainfallRanking(data);}
+  catch(error){$('rainRankList').innerHTML=`<p class="muted">Rainfall ranking unavailable: ${escapeHtml(error.message)}</p>`;$('rainRankUpdated').textContent='Source unavailable';}
+  finally{if(button){button.disabled=false;button.textContent='↻ Refresh ranking';}}
+}
+function renderTyphoonMonitor(data){
+  $('typhoonStatus').textContent=data?.ok?'PAGASA bulletin pages retrieved':'PAGASA bulletin unavailable';
+  $('typhoonStatus').className=`pill ${data?.ok?'live-pill':'warning-pill'}`;
+  $('typhoonCheckedAt').textContent=data?.checkedAt?`Checked ${new Date(data.checkedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'})} PHT`:'Check time unavailable';
+  $('typhoonNotice').textContent=data?.notice||'No bulletin status available.';
+  $('typhoonBulletins').innerHTML=(data?.bulletins||[]).map(item=>`<article class="typhoon-bulletin"><div><b>${escapeHtml(item.title)}</b><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">Open official PAGASA page ↗</a></div><p>${item.text?escapeHtml(item.text.slice(0,1700)):(`Page unavailable: ${escapeHtml(item.error||'No bulletin text retrieved')}`)}</p></article>`).join('')||'<p class="muted">No PAGASA bulletin content returned.</p>';
+}
+async function loadTyphoonMonitor(){
+  const button=$('refreshTyphoonBtn');if(button){button.disabled=true;button.textContent='↻ Checking…';}
+  try{renderTyphoonMonitor(await getJSON('/api/typhoon-monitor',{timeoutMs:30000}));}
+  catch(error){renderTyphoonMonitor({ok:false,notice:`PAGASA bulletin retrieval failed: ${error.message}. Please open the official PAGASA pages directly.`,bulletins:[]});}
+  finally{if(button){button.disabled=false;button.textContent='↻ Refresh bulletin';}}
+}
+async function loadSituationCenter(){await Promise.allSettled([loadRainfallRanking(),loadTyphoonMonitor()]);}
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
-$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);$('copyWeatherCaptionBtn').addEventListener('click',copyWeatherCaption);
-$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',()=>{loadAll();loadSituationCenter();});$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);$('copyWeatherCaptionBtn').addEventListener('click',copyWeatherCaption);
+$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a));$('sideNav').classList.remove('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded','false');$('mobileNavBtn').textContent='☰'});
-function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();
+function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();loadSituationCenter();

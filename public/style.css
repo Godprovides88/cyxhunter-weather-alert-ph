@@ -87,3 +87,22 @@ body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
 
 /* Keep generated captions readable from the opening line. */
 .caption-studio textarea{scroll-behavior:auto;scrollbar-gutter:stable}
+
+/* v1.5.0 Philippine weather intelligence center */
+.typhoon-panel{padding:18px}
+.typhoon-status-row,.rain-rank-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.warning-pill{background:rgba(226,155,67,.14);color:#efb96f;border:1px solid rgba(226,155,67,.25)}
+.typhoon-notice{margin:16px 0;color:var(--text);line-height:1.6}
+.typhoon-bulletins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.typhoon-bulletin{min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025)}
+.typhoon-bulletin>div{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.typhoon-bulletin a{font-size:11px;color:var(--accent)}
+.typhoon-bulletin p{max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.55;color:var(--muted);margin:12px 0 0}
+.rain-rank-list{display:grid;gap:12px;margin-top:18px}
+.rain-rank-item{display:grid;grid-template-columns:minmax(125px,1fr) minmax(140px,2fr) auto;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.rain-rank-place{display:grid;gap:3px}.rain-rank-place>b{display:flex;align-items:center;gap:9px}.rain-rank-place>small,.rain-rank-bar-wrap>small{color:var(--muted);font-size:11px}
+.rank-number{display:inline-grid;place-items:center;width:23px;height:23px;border-radius:7px;background:rgba(75,177,220,.13);color:var(--accent);font-size:11px}
+.rain-rank-bar-wrap{display:grid;gap:6px}.rain-rank-bar{height:7px;background:var(--line);border-radius:9px;overflow:hidden}.rain-rank-bar i{display:block;height:100%;background:linear-gradient(90deg,#45b8d7,#e7ad58);border-radius:9px}
+.rain-rank-item>strong{font-size:14px;white-space:nowrap}.rain-rank-item>strong small{font-size:10px;color:var(--muted);font-weight:500}
+.rain-map-key{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e69b45;margin-right:4px}
+@media(max-width:760px){.typhoon-bulletins{grid-template-columns:1fr}.rain-rank-item{grid-template-columns:1fr auto;gap:8px}.rain-rank-bar-wrap{grid-column:1/-1;grid-row:2}.rain-rank-item>strong{grid-column:2;grid-row:1}}

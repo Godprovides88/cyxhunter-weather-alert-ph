@@ -13,6 +13,7 @@ const APP_VERSION = require('./package.json').version;
 const VENV_PYTHON = '/opt/venv/bin/python';
 const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
+const { PAGE_SOURCES, extractPageText } = require('./lib/pagasa');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -40,8 +41,8 @@ const inFlight = new Map();
 const cooldowns = new Map();
 const providerFailures = new Map();
 const USER_AGENT = process.env.WEATHER_USER_AGENT || `CYXHUNTER WEATHER ALERT PH/${APP_VERSION} (public weather dashboard; configure WEATHER_USER_AGENT with a real contact)`;
-const TTL = { weather: 15*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
-const STALE = { weather: 6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 45*24*60*60*1000 };
+const TTL = { weather: 15*60*1000, rainfall:30*60*1000, geocode: 24*60*60*1000, seasonal: 6*60*60*1000, enso: 12*60*60*1000 };
+const STALE = { weather: 6*60*60*1000, rainfall:6*60*60*1000, geocode: 7*24*60*60*1000, seasonal: 3*24*60*60*1000, enso: 45*24*60*60*1000 };
 
 function withMeta(data, meta) { return { ...data, _meta: meta }; }
 function retryDelay(response, key='') {
@@ -333,6 +334,57 @@ app.get('/api/geocode',async(req,res)=>{
     url.search=new URLSearchParams({name:q,count:'8',language:'en',format:'json'});
     res.json(await cachedFetch(`geo:${q.toLowerCase()}`,url,'geocode'));
   } catch(e) { res.status(502).json({error:'Location search is temporarily unavailable.',detail:e.message}); }
+});
+
+
+// One multi-coordinate Open-Meteo request supplies a cached provincial/city
+// rainfall snapshot. Values are forecast guidance, not observed rainfall.
+const PH_RAINFALL_LOCATIONS = [
+  {name:'Laoag',province:'Ilocos Norte',lat:18.1978,lon:120.5957},
+  {name:'Baguio',province:'Benguet',lat:16.4023,lon:120.5960},
+  {name:'Tuguegarao',province:'Cagayan',lat:17.6132,lon:121.7270},
+  {name:'Manila',province:'Metro Manila',lat:14.5995,lon:120.9842},
+  {name:'Legazpi',province:'Albay',lat:13.1391,lon:123.7438},
+  {name:'Puerto Princesa',province:'Palawan',lat:9.7392,lon:118.7353},
+  {name:'Iloilo City',province:'Iloilo',lat:10.7202,lon:122.5621},
+  {name:'Cebu City',province:'Cebu',lat:10.3157,lon:123.8854},
+  {name:'Tacloban',province:'Leyte',lat:11.2543,lon:124.9617},
+  {name:'Cagayan de Oro',province:'Misamis Oriental',lat:8.4542,lon:124.6319},
+  {name:'Davao City',province:'Davao del Sur',lat:7.1907,lon:125.4553},
+  {name:'Zamboanga City',province:'Zamboanga del Sur',lat:6.9214,lon:122.0790}
+];
+app.get('/api/rainfall-ranking',async(_req,res)=>{
+  const latitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lat).join(',');
+  const longitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lon).join(',');
+  const params=new URLSearchParams({latitude:latitudes,longitude:longitudes,timezone:'Asia/Manila',forecast_days:'3',daily:'precipitation_sum'});
+  const url=`https://api.open-meteo.com/v1/forecast?${params}`;
+  try{
+    const raw=await cachedFetch('rainfall-ranking-ph',url,'rainfall');
+    const locations=Array.isArray(raw)?raw:Object.keys(raw).filter(k=>/^\d+$/.test(k)).sort((a,b)=>Number(a)-Number(b)).map(k=>raw[k]);
+    const rows=PH_RAINFALL_LOCATIONS.map((place,index)=>{
+      const days=locations[index]?.daily?.precipitation_sum||[];
+      const valid=days.filter(v=>Number.isFinite(Number(v)));
+      return {...place,rain24:valid.length?Number(valid[0]):null,rain72:valid.length?valid.reduce((a,b)=>a+Number(b),0):null,forecastDays:valid.length};
+    }).filter(x=>x.rain72!==null).sort((a,b)=>b.rain72-a.rain72);
+    res.json({ok:true,source:'Open-Meteo',basis:'3-day forecast precipitation accumulation',updatedAt:raw?._meta?.fetchedAt||new Date().toISOString(),stale:Boolean(raw?._meta?.stale),locations:rows});
+  }catch(error){res.status(503).json({ok:false,error:'Provincial rainfall ranking is temporarily unavailable.',detail:error.message,source:'Open-Meteo'});}
+});
+
+let pagasaBulletinCache={time:0,data:null};
+app.get('/api/typhoon-monitor',async(_req,res)=>{
+  const now=Date.now();
+  if(pagasaBulletinCache.data&&now-pagasaBulletinCache.time<30*60*1000)return res.json({...pagasaBulletinCache.data,cached:true});
+  const results=await Promise.allSettled(PAGE_SOURCES.map(async source=>{
+    const response=await fetch(source.url,{headers:{'User-Agent':USER_AGENT,'Accept':'text/html'},signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const html=await response.text();
+    return {...source,text:extractPageText(html)};
+  }));
+  const bulletins=results.map((result,index)=>result.status==='fulfilled'?result.value:{...PAGE_SOURCES[index],error:result.reason?.message||'Unavailable',text:''});
+  const available=bulletins.filter(x=>x.text);
+  const data={ok:available.length>0,authority:'PAGASA',checkedAt:new Date().toISOString(),bulletins,notice:available.length?'Official PAGASA bulletin page text retrieved. Review the linked bulletin for current cyclone details.':'PAGASA bulletin pages could not be retrieved. Check PAGASA directly for current warnings.'};
+  if(available.length){pagasaBulletinCache={time:now,data};}
+  res.status(available.length?200:503).json(data);
 });
 
 app.get('/api/weather',async(req,res)=>{

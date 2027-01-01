@@ -1,4 +1,15 @@
-# CYXHUNTER WEATHER ALERT PH — v1.4.2
+# CYXHUNTER WEATHER ALERT PH — v1.5.0
+
+## v1.5.0 – Philippine Weather Intelligence Center
+
+- Added a PAGASA tropical cyclone bulletin monitor that retrieves public bulletin-page text and links directly to official PAGASA pages.
+- Added a national 72-hour rainfall screening for 12 selected Philippine reference cities using one multi-coordinate Open-Meteo forecast request.
+- Added a ranked Top 10 rainfall outlook with 24-hour and 72-hour accumulation values, forecast-source attribution and update time.
+- Added rainfall-screening markers to the existing interactive Philippine map, with per-location forecast details in map popups.
+- Added explicit limitations: the city ranking is not a complete province-wide analysis, rainfall forecasts are not observations, and rainfall totals alone do not establish flood risk.
+- Added independent refresh controls and server-side caching for the new monitoring endpoints.
+- Preserved the existing weather dashboard, shareable infographic generator, Facebook caption workflow, ENSO monitoring and independent numerical model pipeline.
+- No paid APIs, Windy integration or AI API dependencies were added.
 
 ## v1.4.2 – Caption Viewport Fix
 
