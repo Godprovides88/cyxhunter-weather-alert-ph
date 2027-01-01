@@ -361,12 +361,33 @@ function rainfallColor(mm){return mm>=100?'#d94f59':mm>=50?'#ed9145':mm>=20?'#e6
 let rainfallRankingData=null;
 let rainfallMapPeriod='rain72';
 function currentRainfallPeriod(){return $('rainPeriod')?.value||'rain72';}
+function renderRainfallCoverage(data){
+  const coverage=$('rainCoverageDiagnostics');
+  const ncrGrid=$('ncrRainfallGrid');
+  const ncr=Array.isArray(data?.ncrLocations)?data.ncrLocations:[];
+  const configured=Number(data?.configuredCount)||35;
+  const available=Number(data?.availableCount??data?.locations?.length)||0;
+  const unavailable=Number(data?.unavailableCount??Math.max(0,configured-available));
+  if(coverage){
+    const missing=(data?.missingLocations||[]).map(x=>x.name).join(', ');
+    coverage.innerHTML=`<b>Forecast coverage: ${available} of ${configured} locations available.</b> <span>${unavailable} unavailable.</span>${missing?`<small>Missing locations: ${missing}</small>`:''}`;
+    coverage.classList.toggle('has-gaps',unavailable>0);
+  }
+  if($('ncrCoverageBadge'))$('ncrCoverageBadge').textContent=`${ncr.filter(x=>x.available).length} / 8 available`;
+  if(ncrGrid){
+    ncrGrid.innerHTML=ncr.map(x=>{
+      const ok=x.available&&Number.isFinite(Number(x.rain72));
+      return `<article class="ncr-rain-card ${ok?'is-available':'is-unavailable'}"><div class="ncr-rain-card-head"><b>${escapeHtml(x.name)}</b><span class="ncr-status">${ok?'Forecast available':'Unavailable'}</span></div><small>Metro Manila · NCR</small><div class="ncr-rain-values">${ok?`<strong>${Number(x.rain24).toFixed(1)} <small>mm / 24h</small></strong><strong>${Number(x.rain72).toFixed(1)} <small>mm / 72h</small></strong>`:'<strong>—</strong><strong>Forecast unavailable</strong>'}</div>${!ok?`<p>${escapeHtml(x.reason||'No valid forecast returned.')}</p>`:''}</article>`;
+    }).join('')||'<p class="muted">NCR location diagnostics were not supplied by the server.</p>';
+  }
+}
 function renderRainfallRanking(data){
   const list=$('rainRankList');if(!list)return;
-  if(!data?.locations?.length){list.innerHTML='<p class="muted">No rainfall forecast is currently available.</p>';return;}
+  if(!data?.locations?.length){renderRainfallCoverage(data||{});list.innerHTML='<p class="muted">No rainfall forecast is currently available.</p>';return;}
   rainfallRankingData=data;
+  renderRainfallCoverage(data);
   const period=currentRainfallPeriod(),label={rain24:'24-hour',rain48:'48-hour',rain72:'72-hour',rain7:'7-day'}[period];
-  const rows=data.locations.filter(x=>Number.isFinite(Number(x[period]))).slice().sort((a,b)=>Number(b[period])-Number(a[period]));
+  const rows=data.locations.filter(x=>x[period]!==null&&x[period]!==undefined&&x[period]!==''&&Number.isFinite(Number(x[period]))).slice().sort((a,b)=>Number(b[period])-Number(a[period]));
   const max=Math.max(1,...rows.map(x=>Number(x[period])));
   list.innerHTML=rows.slice(0,10).map((x,i)=>{const value=Number(x[period]);return `<div class="rain-rank-item"><div class="rain-rank-place"><b><span class="rank-number">${i+1}</span>${escapeHtml(x.name)}</b><small>${escapeHtml(x.province)} · ${escapeHtml(x.region||'Philippines')}</small></div><div class="rain-rank-bar-wrap"><div class="rain-rank-bar"><i style="width:${Math.max(0,Math.min(100,value/max*100))}%;background:${rainfallColor(value)}"></i></div><small>${rainfallBand(value)} · ${Number(x.rain24??0).toFixed(1)} mm / 24h</small></div><strong>${value.toFixed(1)} <small>mm / ${label}</small></strong></div>`;}).join('');
   const hot=rows.filter(x=>Number(x[period])>=20);
@@ -381,7 +402,7 @@ function renderRainfallMapOverlay(){
   if(!state.map||!rainfallRankingData)return;
   const period=$('rainMapPeriod')?.value||'rain72';rainfallMapPeriod=period;
   if(state.rainRankLayer)state.map.removeLayer(state.rainRankLayer);
-  state.rainRankLayer=L.layerGroup(rainfallRankingData.locations.filter(x=>Number.isFinite(Number(x[period]))).map(x=>{
+  state.rainRankLayer=L.layerGroup(rainfallRankingData.locations.filter(x=>x[period]!==null&&x[period]!==undefined&&x[period]!==''&&Number.isFinite(Number(x[period]))).map(x=>{
     const value=Number(x[period]),color=rainfallColor(value);
     return L.circleMarker([x.lat,x.lon],{radius:value>=100?11:value>=50?9:value>=20?8:6,weight:2,color,fillColor:color,fillOpacity:.78})
       .bindPopup(`<b>${escapeHtml(x.name)}, ${escapeHtml(x.province)}</b><br>${period==='rain7'?'7-day':period.slice(4)+'-hour'} forecast: ${value.toFixed(1)} mm<br>24-hour: ${Number(x.rain24??0).toFixed(1)} mm<br>48-hour: ${Number(x.rain48??0).toFixed(1)} mm<br>72-hour: ${Number(x.rain72??0).toFixed(1)} mm<br>7-day: ${Number(x.rain7??0).toFixed(1)} mm<br><small>${escapeHtml(rainfallRankingData.source)} forecast guidance</small>`);
@@ -390,7 +411,7 @@ function renderRainfallMapOverlay(){
 function generateRainfallHotspotGraphic(){
   if(!rainfallRankingData?.locations?.length)return toast('Rainfall data is not ready yet.');
   const canvas=$('rainfallHotspotCanvas'),ctx=canvas.getContext('2d'),period=currentRainfallPeriod(),label={rain24:'24-HOUR TOTAL',rain48:'48-HOUR TOTAL',rain72:'72-HOUR TOTAL',rain7:'7-DAY TOTAL'}[period];
-  const rows=rainfallRankingData.locations.filter(x=>Number.isFinite(Number(x[period]))).sort((a,b)=>Number(b[period])-Number(a[period])).slice(0,10);
+  const rows=rainfallRankingData.locations.filter(x=>x[period]!==null&&x[period]!==undefined&&x[period]!==''&&Number.isFinite(Number(x[period]))).sort((a,b)=>Number(b[period])-Number(a[period])).slice(0,10);
   const grad=ctx.createLinearGradient(0,0,1080,1350);grad.addColorStop(0,'#071426');grad.addColorStop(1,'#123c5b');ctx.fillStyle=grad;ctx.fillRect(0,0,1080,1350);
   ctx.fillStyle='#75d9ff';ctx.font='700 32px Arial';ctx.fillText('CYXHUNTER WEATHER PULSE',64,78);
   ctx.fillStyle='#fff';ctx.font='700 52px Arial';ctx.fillText('PHILIPPINE RAINFALL HOTSPOTS',64,160);

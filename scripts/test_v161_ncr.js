@@ -3,7 +3,7 @@ const assert=require('assert');
 const pkg=require('../package.json');
 const server=fs.readFileSync('server.js','utf8');
 const html=fs.readFileSync('public/index.html','utf8');
-assert.strictEqual(pkg.version,'1.6.1');
+assert.strictEqual(pkg.version,'1.6.2');
 const ncrNames=['Manila','Quezon City','Makati','Pasig','Taguig','Caloocan','Parañaque','Marikina'];
 for(const name of ncrNames){
   assert(server.includes(`name:'${name}'`),`missing NCR location: ${name}`);

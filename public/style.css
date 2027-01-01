@@ -118,3 +118,25 @@ body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
 .rain-key{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.rain-key.lower{background:#45b8d4}.rain-key.moderate{background:#e6c45a}.rain-key.high{background:#ed9145}.rain-key.very-high{background:#d94f59}
 .rain-hotspot-notes{margin-top:16px;padding:13px;border:1px solid var(--line);border-radius:10px;background:rgba(69,184,212,.07);font-size:12px;line-height:1.6;color:var(--muted)}.rain-hotspot-notes b{color:var(--text)}
 @media(max-width:760px){.rainfall-summary-grid{grid-template-columns:1fr 1fr}.rainfall-controls>*{width:100%}.rainfall-controls select{width:100%}.rainfall-legend{gap:9px}}
+
+/* v1.6.2 NCR dedicated monitoring and coverage diagnostics */
+.rain-coverage-diagnostics{display:grid;gap:5px;margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(69,184,212,.07);font-size:12px;color:var(--muted);line-height:1.5}
+.rain-coverage-diagnostics b{color:var(--text)}.rain-coverage-diagnostics small{font-size:11px;color:var(--muted)}
+.rain-coverage-diagnostics.has-gaps{border-color:rgba(230,180,80,.38);background:rgba(230,180,80,.06)}
+.ncr-rainfall-panel{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.025)}
+.ncr-rainfall-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+.ncr-rainfall-heading h3{margin:4px 0;font-size:18px;color:var(--text)}
+.ncr-rainfall-heading p{margin:4px 0;color:var(--muted);font-size:12px}
+.ncr-rainfall-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ncr-rain-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025)}
+.ncr-rain-card-head{display:flex;justify-content:space-between;align-items:center;gap:7px;flex-wrap:wrap}
+.ncr-rain-card-head>b{font-size:13px;color:var(--text)}
+.ncr-rain-card>small{display:block;margin-top:4px;color:var(--muted);font-size:10px}
+.ncr-status{font-size:9px;padding:3px 6px;border-radius:20px;background:rgba(65,190,145,.12);color:#70d8b0}
+.ncr-rain-card.is-unavailable .ncr-status{background:rgba(225,165,70,.12);color:#e8b86b}
+.ncr-rain-values{display:grid;gap:5px;margin-top:12px}
+.ncr-rain-values strong{font-size:15px;color:var(--text)}
+.ncr-rain-values small{font-size:10px;font-weight:500;color:var(--muted)}
+.ncr-rain-card>p{font-size:10px;color:var(--muted);line-height:1.4;margin:9px 0 0}
+@media(max-width:900px){.ncr-rainfall-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ncr-rainfall-grid{grid-template-columns:1fr}.ncr-rainfall-heading>*{width:100%}}

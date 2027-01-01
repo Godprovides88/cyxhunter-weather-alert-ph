@@ -1,4 +1,13 @@
-# CYXHUNTER WEATHER ALERT PH — v1.6.1
+# CYXHUNTER WEATHER ALERT PH — v1.6.2
+
+## v1.6.2 – Dedicated NCR Rainfall Intelligence and Coverage Diagnostics
+
+- Added a dedicated NCR panel that always lists Manila, Quezon City, Makati, Pasig, Taguig, Caloocan, Parañaque and Marikina.
+- Added explicit available/unavailable status for each NCR reference location.
+- Added national coverage diagnostics showing configured, available and unavailable location counts and names.
+- Added NCR-specific 24-hour and 72-hour rainfall values independently of the national Top 10 ranking.
+- Preserved missing forecast values as unavailable rather than displaying them as zero.
+- Kept provider/source attribution, cached fallback and partial-coverage notices visible.
 
 ## v1.6.1 – NCR Rainfall Coverage
 

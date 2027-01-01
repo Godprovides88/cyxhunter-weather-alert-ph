@@ -1,6 +1,6 @@
 const fs=require('fs');const assert=require('assert');
 const pkg=require('../package.json'),server=fs.readFileSync('server.js','utf8'),html=fs.readFileSync('public/index.html','utf8'),app=fs.readFileSync('public/app.js','utf8');
-assert.strictEqual(pkg.version,'1.6.1');
+assert.strictEqual(pkg.version,'1.6.2');
 assert((server.match(/\{name:'/g)||[]).length>=35,'expanded reference location network');
 assert(server.includes("forecast_days:'7'"));
 assert(server.includes('rain24=sumRain(days,1),rain48=sumRain(days,2),rain72=sumRain(days,3),rain7=sumRain(days,7)'));

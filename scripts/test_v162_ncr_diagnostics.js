@@ -1,0 +1,17 @@
+const fs=require('fs');
+const assert=require('assert');
+const pkg=require('../package.json');
+const server=fs.readFileSync('server.js','utf8');
+const html=fs.readFileSync('public/index.html','utf8');
+const app=fs.readFileSync('public/app.js','utf8');
+const css=fs.readFileSync('public/style.css','utf8');
+assert.strictEqual(pkg.version,'1.6.2');
+for(const field of ['configuredCount','availableCount','unavailableCount','missingLocations','ncrLocations']) assert(server.includes(field),`server response missing ${field}`);
+assert(html.includes('id="ncrRainfallGrid"'));
+assert(html.includes('id="rainCoverageDiagnostics"'));
+assert(app.includes('function renderRainfallCoverage(data)'));
+assert(app.includes('Forecast unavailable'));
+assert(app.includes('Missing locations:'));
+assert(css.includes('.ncr-rainfall-grid'));
+assert(css.includes('.rain-coverage-diagnostics.has-gaps'));
+console.log('PASS: v1.6.2 dedicated eight-city NCR panel and national location coverage diagnostics.');

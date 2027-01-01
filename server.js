@@ -438,7 +438,13 @@ app.get('/api/rainfall-ranking',async(_req,res)=>{
     }
     if(!rows.length)throw new Error('No valid rainfall forecast values were returned by available providers.');
     rows.sort((a,b)=>(b.rain72??-1)-(a.rain72??-1));
-    const result={ok:true,source,basis:'24h, 48h, 72h and 7-day forecast daily precipitation accumulation',updatedAt:new Date().toISOString(),stale:false,partial:rows.length<PH_RAINFALL_LOCATIONS.length,primaryProviderError:primaryError,locations:rows};
+    const availableByName=new Map(rows.map(row=>[row.name,row]));
+    const missingLocations=PH_RAINFALL_LOCATIONS.filter(place=>!availableByName.has(place.name)).map(place=>({name:place.name,province:place.province,region:place.region,reason:'No valid daily precipitation forecast returned by the available provider.'}));
+    const ncrLocations=PH_RAINFALL_LOCATIONS.filter(place=>place.region==='NCR').map(place=>{
+      const row=availableByName.get(place.name);
+      return row?{...row,available:true,status:'available'}:{...place,available:false,status:'unavailable',reason:'No valid forecast returned by the available provider.'};
+    });
+    const result={ok:true,source,basis:'24h, 48h, 72h and 7-day forecast daily precipitation accumulation',updatedAt:new Date().toISOString(),stale:false,configuredCount:PH_RAINFALL_LOCATIONS.length,availableCount:rows.length,unavailableCount:missingLocations.length,missingLocations,ncrLocations,partial:rows.length<PH_RAINFALL_LOCATIONS.length,primaryProviderError:primaryError,locations:rows};
     rainfallRankingSnapshot=result;rainfallRankingUpdatedAt=Date.now();
     return result;
   })();

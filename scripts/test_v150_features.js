@@ -4,7 +4,7 @@ const pkg=require('../package.json');
 const html=fs.readFileSync('public/index.html','utf8');
 const app=fs.readFileSync('public/app.js','utf8');
 const server=fs.readFileSync('server.js','utf8');
-assert.strictEqual(pkg.version,'1.6.1');
+assert.strictEqual(pkg.version,'1.6.2');
 assert(html.includes('id="typhoon-center"'));
 assert(html.includes('id="provincial-rainfall"'));
 assert(html.includes('id="rainRankList"'));
