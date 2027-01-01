@@ -1,4 +1,14 @@
-# CYXHUNTER WEATHER ALERT PH — v1.5.0
+# CYXHUNTER WEATHER ALERT PH — v1.5.1
+
+## v1.5.1 – Rainfall Reliability Upgrade
+
+- Added MET Norway fallback for the 12-location rainfall ranking when Open-Meteo is rate-limited or unavailable.
+- Added bounded fallback concurrency (three locations at a time).
+- Added shared in-flight request deduplication for rainfall ranking.
+- Added a 30-minute successful-result snapshot cache and stale snapshot serving after refresh failures.
+- Validated rainfall values without converting missing values to zero.
+- Require at least six valid reference locations before returning a fallback ranking.
+- Provider and partial-coverage status are returned to the dashboard.
 
 ## v1.5.0 – Philippine Weather Intelligence Center
 

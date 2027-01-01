@@ -353,21 +353,73 @@ const PH_RAINFALL_LOCATIONS = [
   {name:'Davao City',province:'Davao del Sur',lat:7.1907,lon:125.4553},
   {name:'Zamboanga City',province:'Zamboanga del Sur',lat:6.9214,lon:122.0790}
 ];
+let rainfallRankingSnapshot=null;
+let rainfallRankingUpdatedAt=0;
+let rainfallRankingInFlight=null;
+function extractMultiLocationResponses(raw){
+  if(Array.isArray(raw))return raw;
+  return Object.keys(raw||{}).filter(k=>/^\d+$/.test(k)).sort((a,b)=>Number(a)-Number(b)).map(k=>raw[k]);
+}
+function buildRainfallRows(locations){
+  return PH_RAINFALL_LOCATIONS.map((place,index)=>{
+    const days=locations[index]?.daily?.precipitation_sum||[];
+    const valid=days.slice(0,3).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(Number);
+    if(!valid.length)return null;
+    return {...place,rain24:valid.length>=1?valid[0]:null,rain72:valid.length===3?valid.reduce((a,b)=>a+b,0):null,forecastDays:valid.length};
+  }).filter(x=>x&&x.rain72!==null).sort((a,b)=>b.rain72-a.rain72);
+}
+async function fetchMetNorwayRainfallFallback(){
+  const results=new Array(PH_RAINFALL_LOCATIONS.length);
+  let next=0;
+  async function worker(){
+    while(true){
+      const index=next++;
+      if(index>=PH_RAINFALL_LOCATIONS.length)return;
+      const place=PH_RAINFALL_LOCATIONS[index];
+      try{results[index]=await fetchMetNorway(place.lat,place.lon);}
+      catch(error){results[index]={_error:error.message};}
+    }
+  }
+  await Promise.all(Array.from({length:3},()=>worker()));
+  const rows=buildRainfallRows(results);
+  if(rows.length<6)throw new Error(`MET Norway fallback returned only ${rows.length} usable locations; at least 6 are required for a meaningful ranking.`);
+  return {rows,source:'MET Norway',partial:rows.length<PH_RAINFALL_LOCATIONS.length};
+}
 app.get('/api/rainfall-ranking',async(_req,res)=>{
-  const latitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lat).join(',');
-  const longitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lon).join(',');
-  const params=new URLSearchParams({latitude:latitudes,longitude:longitudes,timezone:'Asia/Manila',forecast_days:'3',daily:'precipitation_sum'});
-  const url=`https://api.open-meteo.com/v1/forecast?${params}`;
-  try{
-    const raw=await cachedFetch('rainfall-ranking-ph',url,'rainfall');
-    const locations=Array.isArray(raw)?raw:Object.keys(raw).filter(k=>/^\d+$/.test(k)).sort((a,b)=>Number(a)-Number(b)).map(k=>raw[k]);
-    const rows=PH_RAINFALL_LOCATIONS.map((place,index)=>{
-      const days=locations[index]?.daily?.precipitation_sum||[];
-      const valid=days.filter(v=>Number.isFinite(Number(v)));
-      return {...place,rain24:valid.length?Number(valid[0]):null,rain72:valid.length?valid.reduce((a,b)=>a+Number(b),0):null,forecastDays:valid.length};
-    }).filter(x=>x.rain72!==null).sort((a,b)=>b.rain72-a.rain72);
-    res.json({ok:true,source:'Open-Meteo',basis:'3-day forecast precipitation accumulation',updatedAt:raw?._meta?.fetchedAt||new Date().toISOString(),stale:Boolean(raw?._meta?.stale),locations:rows});
-  }catch(error){res.status(503).json({ok:false,error:'Provincial rainfall ranking is temporarily unavailable.',detail:error.message,source:'Open-Meteo'});}
+  if(rainfallRankingInFlight)return rainfallRankingInFlight.then(data=>res.json(data)).catch(error=>res.status(503).json({ok:false,error:'Provincial rainfall ranking is temporarily unavailable.',detail:error.message}));
+  const now=Date.now();
+  if(rainfallRankingSnapshot&&now-rainfallRankingUpdatedAt<30*60*1000){
+    return res.json({...rainfallRankingSnapshot,cached:true,stale:false});
+  }
+  rainfallRankingInFlight=(async()=>{
+    let source='Open-Meteo',rows=null,primaryError=null;
+    const latitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lat).join(',');
+    const longitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lon).join(',');
+    const params=new URLSearchParams({latitude:latitudes,longitude:longitudes,timezone:'Asia/Manila',forecast_days:'3',daily:'precipitation_sum'});
+    const url=`https://api.open-meteo.com/v1/forecast?${params}`;
+    try{
+      const raw=await cachedFetch('rainfall-ranking-ph',url,'rainfall');
+      rows=buildRainfallRows(extractMultiLocationResponses(raw));
+    }catch(error){
+      primaryError=error.message;
+      console.warn(`[rainfall-ranking] Open-Meteo unavailable: ${primaryError}; using MET Norway fallback.`);
+    }
+    if(!rows||rows.length<6){
+      const fallback=await fetchMetNorwayRainfallFallback();
+      rows=fallback.rows;source=fallback.source;
+    }
+    if(!rows.length)throw new Error('No valid rainfall forecast values were returned by available providers.');
+    const result={ok:true,source,basis:'3-day forecast precipitation accumulation',updatedAt:new Date().toISOString(),stale:false,partial:rows.length<PH_RAINFALL_LOCATIONS.length,primaryProviderError:primaryError,locations:rows};
+    rainfallRankingSnapshot=result;rainfallRankingUpdatedAt=Date.now();
+    return result;
+  })();
+  try{res.json(await rainfallRankingInFlight);}
+  catch(error){
+    if(rainfallRankingSnapshot){
+      return res.json({...rainfallRankingSnapshot,stale:true,warning:`Live refresh failed: ${error.message}`});
+    }
+    res.status(503).json({ok:false,error:'Provincial rainfall ranking is temporarily unavailable.',detail:error.message,source:'Open-Meteo / MET Norway'});
+  }finally{rainfallRankingInFlight=null;}
 });
 
 let pagasaBulletinCache={time:0,data:null};

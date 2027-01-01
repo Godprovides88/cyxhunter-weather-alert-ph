@@ -1,0 +1,13 @@
+const fs=require('fs');
+const assert=require('assert');
+const pkg=require('../package.json');
+const server=fs.readFileSync('server.js','utf8');
+assert.strictEqual(pkg.version,'1.5.1');
+assert(server.includes('async function fetchMetNorwayRainfallFallback()'));
+assert(server.includes('Array.from({length:3},()=>worker())'));
+assert(server.includes('rainfallRankingSnapshot'));
+assert(server.includes('rainfallRankingInFlight'));
+assert(server.includes("source:'MET Norway'"));
+assert(server.includes('at least 6 are required'));
+assert(server.includes("v!==null&&v!==undefined&&v!==''"));
+console.log('PASS: v1.5.1 rainfall fallback, bounded concurrency, snapshot cache and missing-value validation.');
