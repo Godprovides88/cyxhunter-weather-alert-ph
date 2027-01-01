@@ -1,12 +1,12 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.5.1",
-  "description": "Philippine weather intelligence with resilient rainfall ranking and multi-provider fallback",
+  "version": "1.6.1",
+  "description": "Advanced Philippine rainfall intelligence with expanded NCR city-level monitoring",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && python3 scripts/test_model_adapters.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_met_norway_normalization.js && node scripts/test_seasonal_validation.js && node scripts/test_enso.js && node scripts/test_unified_sources.js && node scripts/test_pressure_wind_fields.js && node scripts/test_v140_features.js && node scripts/test_v150_features.js && node scripts/test_v151_rainfall_fallback.js"
+    "test": "python3 scripts/test_grib_aggregation.py && python3 scripts/test_dwd_adapter.py && python3 scripts/test_model_adapters.py && node scripts/test_consensus_quality.js && node scripts/test_model_pipeline.js && node scripts/test_met_norway_normalization.js && node scripts/test_seasonal_validation.js && node scripts/test_enso.js && node scripts/test_unified_sources.js && node scripts/test_pressure_wind_fields.js && node scripts/test_v140_features.js && node scripts/test_v150_features.js && node scripts/test_v151_rainfall_fallback.js && node scripts/test_v160_rainfall.js && node scripts/test_v161_ncr.js"
   },
   "engines": {
     "node": ">=20"

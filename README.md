@@ -1,4 +1,20 @@
-# CYXHUNTER WEATHER ALERT PH — v1.5.1
+# CYXHUNTER WEATHER ALERT PH — v1.6.1
+
+## v1.6.1 – NCR Rainfall Coverage
+
+- Expanded rainfall screening from 28 to 35 reference locations.
+- Added NCR city-level reference coordinates for Quezon City, Makati, Pasig, Taguig, Caloocan, Parañaque and Marikina, alongside Manila.
+- NCR locations use the same 24-hour, 48-hour, 72-hour and 7-day rainfall accumulation pipeline, provider fallback, caching, hotspot ranking and map overlays.
+- Clarified that NCR city points are reference-coordinate forecasts, not ward/barangay-level measurements or official flood warnings.
+
+## v1.6.0 – Advanced Philippine Rainfall Intelligence
+
+- Expanded rainfall screening from 12 to 28 representative Philippine city/town coordinates across major regions.
+- Added 24-hour, 48-hour, 72-hour and 7-day accumulated daily forecast totals (daily forecast buckets, not rolling-hour estimates).
+- Added selectable forecast periods for ranking and interactive map overlays.
+- Added color-coded accumulation bands and a screening hotspot summary.
+- Added downloadable vertical rainfall hotspot infographic.
+- Clarified that the network is representative-point screening, not complete province-wide coverage or an official warning product.
 
 ## v1.5.1 – Rainfall Reliability Upgrade
 
@@ -13,7 +29,7 @@
 ## v1.5.0 – Philippine Weather Intelligence Center
 
 - Added a PAGASA tropical cyclone bulletin monitor that retrieves public bulletin-page text and links directly to official PAGASA pages.
-- Added a national 72-hour rainfall screening for 12 selected Philippine reference cities using one multi-coordinate Open-Meteo forecast request.
+- Added a national rainfall screening for 28 selected Philippine reference locations using one multi-coordinate Open-Meteo forecast request.
 - Added a ranked Top 10 rainfall outlook with 24-hour and 72-hour accumulation values, forecast-source attribution and update time.
 - Added rainfall-screening markers to the existing interactive Philippine map, with per-location forecast details in map popups.
 - Added explicit limitations: the city ranking is not a complete province-wide analysis, rainfall forecasts are not observations, and rainfall totals alone do not establish flood risk.

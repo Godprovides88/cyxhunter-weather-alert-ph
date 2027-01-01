@@ -106,3 +106,15 @@ body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
 .rain-rank-item>strong{font-size:14px;white-space:nowrap}.rain-rank-item>strong small{font-size:10px;color:var(--muted);font-weight:500}
 .rain-map-key{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e69b45;margin-right:4px}
 @media(max-width:760px){.typhoon-bulletins{grid-template-columns:1fr}.rain-rank-item{grid-template-columns:1fr auto;gap:8px}.rain-rank-bar-wrap{grid-column:1/-1;grid-row:2}.rain-rank-item>strong{grid-column:2;grid-row:1}}
+
+/* v1.6.0 expanded rainfall intelligence */
+.rainfall-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:18px 0}
+.rainfall-controls label{display:grid;gap:6px;color:var(--muted);font-size:11px;font-weight:700}
+.rainfall-controls select{min-width:155px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text)}
+.rainfall-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.rainfall-summary-grid>div{padding:14px;border:1px solid var(--line);border-radius:11px;background:rgba(255,255,255,.025);display:grid;gap:6px}
+.rainfall-summary-grid span{font-size:11px;color:var(--muted)}.rainfall-summary-grid b{font-size:23px;color:var(--text)}
+.rainfall-legend{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+.rain-key{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.rain-key.lower{background:#45b8d4}.rain-key.moderate{background:#e6c45a}.rain-key.high{background:#ed9145}.rain-key.very-high{background:#d94f59}
+.rain-hotspot-notes{margin-top:16px;padding:13px;border:1px solid var(--line);border-radius:10px;background:rgba(69,184,212,.07);font-size:12px;line-height:1.6;color:var(--muted)}.rain-hotspot-notes b{color:var(--text)}
+@media(max-width:760px){.rainfall-summary-grid{grid-template-columns:1fr 1fr}.rainfall-controls>*{width:100%}.rainfall-controls select{width:100%}.rainfall-legend{gap:9px}}

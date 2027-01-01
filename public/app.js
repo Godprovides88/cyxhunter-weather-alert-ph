@@ -357,20 +357,50 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
 
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function rainfallBand(mm){return mm>=100?'Very high':mm>=50?'High':mm>=20?'Moderate':'Lower';}
+function rainfallColor(mm){return mm>=100?'#d94f59':mm>=50?'#ed9145':mm>=20?'#e6c45a':'#45b8d4';}
+let rainfallRankingData=null;
+let rainfallMapPeriod='rain72';
+function currentRainfallPeriod(){return $('rainPeriod')?.value||'rain72';}
 function renderRainfallRanking(data){
   const list=$('rainRankList');if(!list)return;
-  if(!data?.locations?.length){list.innerHTML='<p class="muted">No provincial rainfall forecast is currently available.</p>';return;}
-  const max=Math.max(1,...data.locations.map(x=>Number(x.rain72)||0));
-  list.innerHTML=data.locations.slice(0,10).map((x,i)=>`<div class="rain-rank-item"><div class="rain-rank-place"><b><span class="rank-number">${i+1}</span>${escapeHtml(x.name)}</b><small>${escapeHtml(x.province)}</small></div><div class="rain-rank-bar-wrap"><div class="rain-rank-bar"><i style="width:${Math.max(0,Math.min(100,(Number(x.rain72)/max)*100))}%"></i></div><small>${rainfallBand(Number(x.rain72))} · ${Number(x.rain24).toFixed(1)} mm / 24h</small></div><strong>${Number(x.rain72).toFixed(1)} <small>mm / 72h</small></strong></div>`).join('');
-  $('rainRankUpdated').textContent=`${data.source} · ${data.stale?'Cached forecast · ':''}Updated ${new Date(data.updatedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'})} PHT`;
-  if(state.map){
-    if(state.rainRankLayer)state.map.removeLayer(state.rainRankLayer);
-    state.rainRankLayer=L.layerGroup(data.locations.map((x,i)=>{
-      const value=Number(x.rain72),color=value>=100?'#e45d5d':value>=50?'#e69b45':value>=20?'#e6c65b':'#46b8d5';
-      return L.circleMarker([x.lat,x.lon],{radius:7,weight:2,color,fillColor:color,fillOpacity:.75})
-        .bindPopup(`<b>${escapeHtml(x.name)}, ${escapeHtml(x.province)}</b><br>72-hour forecast: ${value.toFixed(1)} mm<br>24-hour forecast: ${Number(x.rain24).toFixed(1)} mm<br><small>Open-Meteo forecast guidance</small>`);
-    })).addTo(state.map);
-  }
+  if(!data?.locations?.length){list.innerHTML='<p class="muted">No rainfall forecast is currently available.</p>';return;}
+  rainfallRankingData=data;
+  const period=currentRainfallPeriod(),label={rain24:'24-hour',rain48:'48-hour',rain72:'72-hour',rain7:'7-day'}[period];
+  const rows=data.locations.filter(x=>Number.isFinite(Number(x[period]))).slice().sort((a,b)=>Number(b[period])-Number(a[period]));
+  const max=Math.max(1,...rows.map(x=>Number(x[period])));
+  list.innerHTML=rows.slice(0,10).map((x,i)=>{const value=Number(x[period]);return `<div class="rain-rank-item"><div class="rain-rank-place"><b><span class="rank-number">${i+1}</span>${escapeHtml(x.name)}</b><small>${escapeHtml(x.province)} · ${escapeHtml(x.region||'Philippines')}</small></div><div class="rain-rank-bar-wrap"><div class="rain-rank-bar"><i style="width:${Math.max(0,Math.min(100,value/max*100))}%;background:${rainfallColor(value)}"></i></div><small>${rainfallBand(value)} · ${Number(x.rain24??0).toFixed(1)} mm / 24h</small></div><strong>${value.toFixed(1)} <small>mm / ${label}</small></strong></div>`;}).join('');
+  const hot=rows.filter(x=>Number(x[period])>=20);
+  $('rainLocationCount').textContent=rows.length;
+  $('rainHotspotCount').textContent=hot.length;
+  $('rainHighestValue').textContent=rows.length?`${Number(rows[0][period]).toFixed(1)} mm`:'—';
+  $('rainHotspotNotes').innerHTML=hot.length?`<b>${hot.length} screening hotspot${hot.length===1?'':'s'}:</b> ${hot.slice(0,6).map(x=>`${escapeHtml(x.name)} (${Number(x[period]).toFixed(1)} mm)`).join(' · ')}`:'No locations reached the 20 mm screening threshold for this period.';
+  $('rainRankUpdated').textContent=`${data.source}${data.stale?' · Cached forecast':''}${data.partial?' · Partial coverage':''} · Updated ${new Date(data.updatedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'})} PHT`;
+  renderRainfallMapOverlay();
+}
+function renderRainfallMapOverlay(){
+  if(!state.map||!rainfallRankingData)return;
+  const period=$('rainMapPeriod')?.value||'rain72';rainfallMapPeriod=period;
+  if(state.rainRankLayer)state.map.removeLayer(state.rainRankLayer);
+  state.rainRankLayer=L.layerGroup(rainfallRankingData.locations.filter(x=>Number.isFinite(Number(x[period]))).map(x=>{
+    const value=Number(x[period]),color=rainfallColor(value);
+    return L.circleMarker([x.lat,x.lon],{radius:value>=100?11:value>=50?9:value>=20?8:6,weight:2,color,fillColor:color,fillOpacity:.78})
+      .bindPopup(`<b>${escapeHtml(x.name)}, ${escapeHtml(x.province)}</b><br>${period==='rain7'?'7-day':period.slice(4)+'-hour'} forecast: ${value.toFixed(1)} mm<br>24-hour: ${Number(x.rain24??0).toFixed(1)} mm<br>48-hour: ${Number(x.rain48??0).toFixed(1)} mm<br>72-hour: ${Number(x.rain72??0).toFixed(1)} mm<br>7-day: ${Number(x.rain7??0).toFixed(1)} mm<br><small>${escapeHtml(rainfallRankingData.source)} forecast guidance</small>`);
+  })).addTo(state.map);
+}
+function generateRainfallHotspotGraphic(){
+  if(!rainfallRankingData?.locations?.length)return toast('Rainfall data is not ready yet.');
+  const canvas=$('rainfallHotspotCanvas'),ctx=canvas.getContext('2d'),period=currentRainfallPeriod(),label={rain24:'24-HOUR TOTAL',rain48:'48-HOUR TOTAL',rain72:'72-HOUR TOTAL',rain7:'7-DAY TOTAL'}[period];
+  const rows=rainfallRankingData.locations.filter(x=>Number.isFinite(Number(x[period]))).sort((a,b)=>Number(b[period])-Number(a[period])).slice(0,10);
+  const grad=ctx.createLinearGradient(0,0,1080,1350);grad.addColorStop(0,'#071426');grad.addColorStop(1,'#123c5b');ctx.fillStyle=grad;ctx.fillRect(0,0,1080,1350);
+  ctx.fillStyle='#75d9ff';ctx.font='700 32px Arial';ctx.fillText('CYXHUNTER WEATHER PULSE',64,78);
+  ctx.fillStyle='#fff';ctx.font='700 52px Arial';ctx.fillText('PHILIPPINE RAINFALL HOTSPOTS',64,160);
+  ctx.fillStyle='#b7d2e4';ctx.font='500 27px Arial';ctx.fillText(label+' · FORECAST ACCUMULATION',64,215);
+  const max=Math.max(1,...rows.map(x=>Number(x[period])));
+  rows.forEach((x,i)=>{const y=310+i*82,v=Number(x[period]),w=Math.max(2,Math.min(650,v/max*650));ctx.fillStyle='#dceaf4';ctx.font='700 24px Arial';ctx.fillText(`${i+1}. ${x.name}`,64,y);ctx.fillStyle='#7893a8';ctx.fillRect(400,y-23,500,16);ctx.fillStyle=rainfallColor(v);ctx.fillRect(400,y-23,w,16);ctx.fillStyle='#fff';ctx.font='700 23px Arial';ctx.fillText(`${v.toFixed(1)} mm`,920,y);ctx.fillStyle='#9db9cd';ctx.font='500 16px Arial';ctx.fillText(x.province,64,y+23);});
+  ctx.fillStyle='#a9c4d7';ctx.font='500 18px Arial';ctx.fillText(`Source: ${rainfallRankingData.source} · Updated ${new Date(rainfallRankingData.updatedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'})} PHT`,64,1190);
+  ctx.fillStyle='#fff';ctx.font='700 19px Arial';ctx.fillText('Know the weather. Prepare ahead. Share responsibly.',64,1250);
+  ctx.fillStyle='#91aec3';ctx.font='500 14px Arial';ctx.fillText('Forecast screening at representative locations; not observed rainfall or an official warning.',64,1290);
+  const link=document.createElement('a');link.download=`cyxhunter-rainfall-hotspots-${period}.png`;link.href=canvas.toDataURL('image/png');link.click();toast('Rainfall hotspot graphic downloaded.');
 }
 async function loadRainfallRanking(){
   const button=$('refreshRainRankBtn');if(button){button.disabled=true;button.textContent='↻ Loading…';}
@@ -395,6 +425,6 @@ async function loadSituationCenter(){await Promise.allSettled([loadRainfallRanki
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
 $('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',()=>{loadAll();loadSituationCenter();});$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);$('copyWeatherCaptionBtn').addEventListener('click',copyWeatherCaption);
-$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainPeriod').addEventListener('change',()=>{if(rainfallRankingData)renderRainfallRanking(rainfallRankingData);});$('rainMapPeriod').addEventListener('change',renderRainfallMapOverlay);$('downloadRainfallGraphicBtn').addEventListener('click',generateRainfallHotspotGraphic);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a));$('sideNav').classList.remove('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded','false');$('mobileNavBtn').textContent='☰'});
 function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();loadSituationCenter();

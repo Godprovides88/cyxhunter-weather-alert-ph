@@ -1,0 +1,11 @@
+const fs=require('fs');const assert=require('assert');
+const pkg=require('../package.json'),server=fs.readFileSync('server.js','utf8'),html=fs.readFileSync('public/index.html','utf8'),app=fs.readFileSync('public/app.js','utf8');
+assert.strictEqual(pkg.version,'1.6.1');
+assert((server.match(/\{name:'/g)||[]).length>=35,'expanded reference location network');
+assert(server.includes("forecast_days:'7'"));
+assert(server.includes('rain24=sumRain(days,1),rain48=sumRain(days,2),rain72=sumRain(days,3),rain7=sumRain(days,7)'));
+for(const id of ['rainPeriod','rainMapPeriod','rainHotspotCount','downloadRainfallGraphicBtn','rainfallHotspotCanvas'])assert(html.includes(`id="${id}"`),`missing ${id}`);
+assert(app.includes('function renderRainfallMapOverlay()'));
+assert(app.includes('function generateRainfallHotspotGraphic()'));
+assert(app.includes('function rainfallColor(mm)'));
+console.log('PASS: v1.6.0 expanded rainfall locations, 24/48/72-hour and 7-day totals, map period selector, hotspot summary and infographic export.');

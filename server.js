@@ -340,19 +340,42 @@ app.get('/api/geocode',async(req,res)=>{
 // One multi-coordinate Open-Meteo request supplies a cached provincial/city
 // rainfall snapshot. Values are forecast guidance, not observed rainfall.
 const PH_RAINFALL_LOCATIONS = [
-  {name:'Laoag',province:'Ilocos Norte',lat:18.1978,lon:120.5957},
-  {name:'Baguio',province:'Benguet',lat:16.4023,lon:120.5960},
-  {name:'Tuguegarao',province:'Cagayan',lat:17.6132,lon:121.7270},
-  {name:'Manila',province:'Metro Manila',lat:14.5995,lon:120.9842},
-  {name:'Legazpi',province:'Albay',lat:13.1391,lon:123.7438},
-  {name:'Puerto Princesa',province:'Palawan',lat:9.7392,lon:118.7353},
-  {name:'Iloilo City',province:'Iloilo',lat:10.7202,lon:122.5621},
-  {name:'Cebu City',province:'Cebu',lat:10.3157,lon:123.8854},
-  {name:'Tacloban',province:'Leyte',lat:11.2543,lon:124.9617},
-  {name:'Cagayan de Oro',province:'Misamis Oriental',lat:8.4542,lon:124.6319},
-  {name:'Davao City',province:'Davao del Sur',lat:7.1907,lon:125.4553},
-  {name:'Zamboanga City',province:'Zamboanga del Sur',lat:6.9214,lon:122.0790}
-];
+  {name:'Laoag',province:'Ilocos Norte',lat:18.1978,lon:120.5957,region:'Ilocos Region'},
+  {name:'Vigan',province:'Ilocos Sur',lat:17.5747,lon:120.3869,region:'Ilocos Region'},
+  {name:'Baguio',province:'Benguet',lat:16.4023,lon:120.5960,region:'Cordillera'},
+  {name:'Dagupan',province:'Pangasinan',lat:16.0430,lon:120.3333,region:'Ilocos Region'},
+  {name:'Tuguegarao',province:'Cagayan',lat:17.6132,lon:121.7270,region:'Cagayan Valley'},
+  {name:'Baler',province:'Aurora',lat:15.7589,lon:121.5607,region:'Central Luzon'},
+  {name:'Olongapo',province:'Zambales',lat:14.8292,lon:120.2828,region:'Central Luzon'},
+  {name:'Clark',province:'Pampanga',lat:15.1859,lon:120.5600,region:'Central Luzon'},
+  {name:'Manila',province:'Metro Manila',lat:14.5995,lon:120.9842,region:'NCR'},
+  {name:'Quezon City',province:'Metro Manila',lat:14.6760,lon:121.0437,region:'NCR'},
+  {name:'Makati',province:'Metro Manila',lat:14.5547,lon:121.0244,region:'NCR'},
+  {name:'Pasig',province:'Metro Manila',lat:14.5764,lon:121.0851,region:'NCR'},
+  {name:'Taguig',province:'Metro Manila',lat:14.5176,lon:121.0509,region:'NCR'},
+  {name:'Caloocan',province:'Metro Manila',lat:14.6488,lon:120.9830,region:'NCR'},
+  {name:'Parañaque',province:'Metro Manila',lat:14.4793,lon:121.0198,region:'NCR'},
+  {name:'Marikina',province:'Metro Manila',lat:14.6507,lon:121.1029,region:'NCR'},
+  {name:'Batangas City',province:'Batangas',lat:13.7565,lon:121.0583,region:'CALABARZON'},
+  {name:'Lucena',province:'Quezon',lat:13.9411,lon:121.6234,region:'CALABARZON'},
+  {name:'Legazpi',province:'Albay',lat:13.1391,lon:123.7438,region:'Bicol Region'},
+  {name:'Naga',province:'Camarines Sur',lat:13.6218,lon:123.1948,region:'Bicol Region'},
+  {name:'Puerto Princesa',province:'Palawan',lat:9.7392,lon:118.7353,region:'MIMAROPA'},
+  {name:'Iloilo City',province:'Iloilo',lat:10.7202,lon:122.5621,region:'Western Visayas'},
+  {name:'Bacolod',province:'Negros Occidental',lat:10.6765,lon:122.9509,region:'Western Visayas'},
+  {name:'Cebu City',province:'Cebu',lat:10.3157,lon:123.8854,region:'Central Visayas'},
+  {name:'Tacloban',province:'Leyte',lat:11.2543,lon:124.9617,region:'Eastern Visayas'},
+  {name:'Catbalogan',province:'Samar',lat:11.7753,lon:124.8861,region:'Eastern Visayas'},
+  {name:'Surigao City',province:'Surigao del Norte',lat:9.7840,lon:125.4888,region:'Caraga'},
+  {name:'Butuan',province:'Agusan del Norte',lat:8.9475,lon:125.5406,region:'Caraga'},
+  {name:'Cagayan de Oro',province:'Misamis Oriental',lat:8.4542,lon:124.6319,region:'Northern Mindanao'},
+  {name:'Cotabato City',province:'Maguindanao del Norte',lat:7.2047,lon:124.2310,region:'BARMM'},
+  {name:'Davao City',province:'Davao del Sur',lat:7.1907,lon:125.4553,region:'Davao Region'},
+  {name:'General Santos',province:'South Cotabato',lat:6.1164,lon:125.1716,region:'SOCCSKSARGEN'},
+  {name:'Zamboanga City',province:'Zamboanga del Sur',lat:6.9214,lon:122.0790,region:'Zamboanga Peninsula'},
+  {name:'Dipolog',province:'Zamboanga del Norte',lat:8.5880,lon:123.3409,region:'Zamboanga Peninsula'},
+  {name:'Jolo',province:'Sulu',lat:6.0522,lon:121.0022,region:'BARMM'}
+]
 let rainfallRankingSnapshot=null;
 let rainfallRankingUpdatedAt=0;
 let rainfallRankingInFlight=null;
@@ -360,13 +383,18 @@ function extractMultiLocationResponses(raw){
   if(Array.isArray(raw))return raw;
   return Object.keys(raw||{}).filter(k=>/^\d+$/.test(k)).sort((a,b)=>Number(a)-Number(b)).map(k=>raw[k]);
 }
+function sumRain(values,count){
+  const selected=(Array.isArray(values)?values:[]).slice(0,count);
+  if(selected.length<count||selected.some(v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))))return null;
+  return Number(selected.reduce((total,value)=>total+Number(value),0).toFixed(1));
+}
 function buildRainfallRows(locations){
   return PH_RAINFALL_LOCATIONS.map((place,index)=>{
     const days=locations[index]?.daily?.precipitation_sum||[];
-    const valid=days.slice(0,3).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(Number);
-    if(!valid.length)return null;
-    return {...place,rain24:valid.length>=1?valid[0]:null,rain72:valid.length===3?valid.reduce((a,b)=>a+b,0):null,forecastDays:valid.length};
-  }).filter(x=>x&&x.rain72!==null).sort((a,b)=>b.rain72-a.rain72);
+    const rain24=sumRain(days,1),rain48=sumRain(days,2),rain72=sumRain(days,3),rain7=sumRain(days,7);
+    if(rain24===null&&rain48===null&&rain72===null&&rain7===null)return null;
+    return {...place,rain24,rain48,rain72,rain7,daily:days.slice(0,7).map(v=>Number.isFinite(Number(v))?Number(v):null),forecastDays:days.length};
+  }).filter(Boolean);
 }
 async function fetchMetNorwayRainfallFallback(){
   const results=new Array(PH_RAINFALL_LOCATIONS.length);
@@ -395,7 +423,7 @@ app.get('/api/rainfall-ranking',async(_req,res)=>{
     let source='Open-Meteo',rows=null,primaryError=null;
     const latitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lat).join(',');
     const longitudes=PH_RAINFALL_LOCATIONS.map(x=>x.lon).join(',');
-    const params=new URLSearchParams({latitude:latitudes,longitude:longitudes,timezone:'Asia/Manila',forecast_days:'3',daily:'precipitation_sum'});
+    const params=new URLSearchParams({latitude:latitudes,longitude:longitudes,timezone:'Asia/Manila',forecast_days:'7',daily:'precipitation_sum'});
     const url=`https://api.open-meteo.com/v1/forecast?${params}`;
     try{
       const raw=await cachedFetch('rainfall-ranking-ph',url,'rainfall');
@@ -409,7 +437,8 @@ app.get('/api/rainfall-ranking',async(_req,res)=>{
       rows=fallback.rows;source=fallback.source;
     }
     if(!rows.length)throw new Error('No valid rainfall forecast values were returned by available providers.');
-    const result={ok:true,source,basis:'3-day forecast precipitation accumulation',updatedAt:new Date().toISOString(),stale:false,partial:rows.length<PH_RAINFALL_LOCATIONS.length,primaryProviderError:primaryError,locations:rows};
+    rows.sort((a,b)=>(b.rain72??-1)-(a.rain72??-1));
+    const result={ok:true,source,basis:'24h, 48h, 72h and 7-day forecast daily precipitation accumulation',updatedAt:new Date().toISOString(),stale:false,partial:rows.length<PH_RAINFALL_LOCATIONS.length,primaryProviderError:primaryError,locations:rows};
     rainfallRankingSnapshot=result;rainfallRankingUpdatedAt=Date.now();
     return result;
   })();
