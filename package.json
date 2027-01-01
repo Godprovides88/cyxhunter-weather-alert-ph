@@ -1,7 +1,7 @@
 {
   "name": "cyxhunter-weather-alert-ph",
-  "version": "1.4.0",
-  "description": "Philippine weather intelligence dashboard with shareable weather reports, numerical model diagnostics, ENSO monitoring, and provider forecasts",
+  "version": "1.4.1",
+  "description": "Philippine weather intelligence dashboard with improved shareable weather graphics and social captions",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

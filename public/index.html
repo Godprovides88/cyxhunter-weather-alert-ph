@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#071426"><meta name="description" content="Cyxhunter Weather Alert PH — Philippine weather, rainfall accumulation and climate monitoring.">
-  <title>CYXHUNTER WEATHER ALERT PH v1.4.0</title>
+  <title>CYXHUNTER WEATHER ALERT PH v1.4.1</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -40,7 +40,7 @@
     <section class="section" id="share-studio">
       <div class="section-head"><div><div class="eyebrow">COMMUNITY WEATHER UPDATE</div><h2>Shareable weather report</h2><p class="section-sub">Create a ready-to-share weather graphic for your selected location using the latest dashboard forecast.</p></div><span class="source-chip">LIVE DASHBOARD DATA</span></div>
       <article class="panel share-studio">
-        <div class="share-copy"><div class="share-preview-mark">CYXHUNTER WEATHER PULSE</div><h3>Turn local forecasts into useful community updates.</h3><p>Generate a vertical 9:16 weather card with current conditions, rainfall outlook, temperature range, data source and update time.</p><div class="share-actions"><button class="btn btn-primary" id="generateShareBtn" disabled>Generate weather graphic</button><button class="btn btn-outline" id="shareWeatherBtn" disabled>Share graphic</button><button class="btn btn-outline" id="downloadWeatherBtn" disabled>Download PNG</button></div><small id="shareStatus" class="muted" aria-live="polite">Waiting for validated weather data…</small></div>
+        <div class="share-copy"><div class="share-preview-mark">CYXHUNTER WEATHER PULSE</div><h3>Turn local forecasts into useful community updates.</h3><p>Generate a vertical 9:16 weather card with current conditions, rainfall outlook, temperature range, data source and update time.</p><div class="share-actions"><button class="btn btn-primary" id="generateShareBtn" disabled>Generate weather graphic</button><button class="btn btn-outline" id="shareWeatherBtn" disabled>Share graphic</button><button class="btn btn-outline" id="downloadWeatherBtn" disabled>Download PNG</button></div><small id="shareStatus" class="muted" aria-live="polite">Waiting for validated weather data…</small><div class="caption-studio"><label for="weatherCaption">Facebook caption</label><textarea id="weatherCaption" rows="5" readonly placeholder="A caption will be generated from the latest validated forecast."></textarea><button class="btn btn-outline" id="copyWeatherCaptionBtn" disabled>Copy caption</button></div></div>
         <div class="share-preview"><canvas id="weatherShareCanvas" width="1080" height="1920" aria-label="Preview of shareable weather graphic"></canvas></div>
       </article>
       <p class="small-note">This is a model-based informational summary, not an official PAGASA warning. Always check the linked official advisories before making safety decisions.</p>

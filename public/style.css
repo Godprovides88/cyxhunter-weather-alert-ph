@@ -72,8 +72,15 @@ footer{align-items:center}
 .unified-source-note{border-left:2px solid #45b9e8;padding:9px 11px;margin:12px 0;color:var(--muted,#8fa6bf);font-size:10px;line-height:1.55;background:rgba(50,130,170,.07)}
 
 
-/* v1.4.0 viral weather studio and mobile navigation */
+/* v1.4.0 viral weather studio and mobile navigation; refined in v1.4.1 */
 .topbar-brand{display:flex;align-items:center;gap:12px;min-width:0}.mobile-nav-btn{display:none;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;width:40px;height:40px;font-size:19px;cursor:pointer;flex:none}
 .share-studio{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,340px);gap:24px;padding:22px;align-items:center}.share-copy h3{font:700 24px 'Space Grotesk';margin:12px 0}.share-copy p{color:var(--muted);font-size:13px;line-height:1.7;max-width:560px}.share-preview-mark{font:700 10px 'DM Sans';letter-spacing:.14em;color:#70d5fa}.share-actions{display:flex;flex-wrap:wrap;gap:9px;margin:20px 0 12px}.share-actions button:disabled{opacity:.45;cursor:not-allowed}.share-preview{width:100%;max-width:300px;justify-self:center;border:1px solid rgba(113,204,240,.3);border-radius:16px;overflow:hidden;background:#071426;box-shadow:0 16px 44px rgba(0,0,0,.25)}.share-preview canvas{display:block;width:100%;height:auto}.share-copy #shareStatus{display:block;line-height:1.5}
 @media(max-width:760px){.mobile-nav-btn{display:inline-grid;place-items:center}.topbar-brand{align-items:flex-start}.sidebar{position:relative}.sidebar nav{display:none}.sidebar nav.mobile-open{display:flex;flex-direction:column;position:absolute;z-index:1000;left:12px;right:12px;top:66px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 35px #0005}.sidebar nav.mobile-open a{padding:12px}.share-studio{grid-template-columns:1fr}.share-preview{max-width:250px}.share-actions{flex-direction:column;align-items:stretch}.share-actions button{width:100%}}
 body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
+
+/* v1.4.1 share caption studio */
+.caption-studio{display:grid;gap:8px;margin-top:18px;max-width:620px}
+.caption-studio label{font-size:11px;font-weight:700;color:var(--muted)}
+.caption-studio textarea{width:100%;resize:vertical;min-height:132px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface,rgba(5,20,38,.55));color:var(--text);font:12px/1.6 'DM Sans',sans-serif}
+.caption-studio button{justify-self:start}
+@media(max-width:760px){.caption-studio button{width:100%}}
