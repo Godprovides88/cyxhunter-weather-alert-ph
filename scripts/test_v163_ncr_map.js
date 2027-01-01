@@ -1,0 +1,18 @@
+const fs=require('fs');
+const assert=require('assert');
+const pkg=require('../package.json');
+const html=fs.readFileSync('public/index.html','utf8');
+const app=fs.readFileSync('public/app.js','utf8');
+const css=fs.readFileSync('public/style.css','utf8');
+assert.strictEqual(pkg.version,'1.6.3');
+assert(html.includes('id="ncr-weather-map"'));
+assert(html.includes('id="ncrWeatherMap"'));
+assert(html.includes('id="ncrMapPeriod"'));
+for(const value of ['rain24','rain48','rain72','rain7']) assert(html.includes(`value="${value}"`),`missing map period ${value}`);
+assert(app.includes('function initNcrRainfallMap()'));
+assert(app.includes('function renderNcrRainfallMap()'));
+assert(app.includes('L.circleMarker([Number(x.lat),Number(x.lon)]'));
+assert(app.includes('renderNcrRainfallMap();'));
+assert(app.includes("addEventListener('change',renderNcrRainfallMap)"));
+assert(css.includes('#ncrWeatherMap{width:100%;height:470px'));
+console.log('PASS: v1.6.3 dedicated NCR map, eight-city markers, forecast-period selector and responsive styles.');

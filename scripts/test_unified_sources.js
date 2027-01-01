@@ -4,7 +4,7 @@ const html=fs.readFileSync('public/index.html','utf8');
 const client=fs.readFileSync('public/app.js','utf8');
 const server=fs.readFileSync('server.js','utf8');
 const pkg=require('../package.json');
-assert.strictEqual(pkg.version,'1.6.2');
+assert.strictEqual(pkg.version,'1.6.3');
 assert(html.includes('Numerical model source availability'));
 assert(html.includes('PAGASA WRF 12 km, WRF 3 km and Global Spectral Model'));
 assert(!html.includes('PAGASA Severe Weather Bulletin'));

@@ -1,4 +1,14 @@
-# CYXHUNTER WEATHER ALERT PH — v1.6.2
+# CYXHUNTER WEATHER ALERT PH — v1.6.3
+
+## v1.6.3 – Advanced NCR Weather Map
+
+- Added a dedicated, zoomed-in interactive Metro Manila rainfall map separate from the national map.
+- Added eight NCR city reference markers with city-name tooltips and clickable forecast popups.
+- Added a selectable 24-hour, 48-hour, 72-hour and 7-day map overlay period.
+- Colored NCR markers using the existing rainfall screening categories.
+- Added an NCR map legend and mobile-responsive layout.
+- Kept the national Philippines map and NCR rainfall cards unchanged.
+- Map markers use reference-point model forecasts and are not barangay observations or official flood warnings.
 
 ## v1.6.2 – Dedicated NCR Rainfall Intelligence and Coverage Diagnostics
 

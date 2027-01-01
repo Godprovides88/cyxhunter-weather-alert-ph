@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, charts:{}, rainRankLayer:null, loadGeneration:0 };
+const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, ncrMap:null, ncrRainLayer:null, charts:{}, rainRankLayer:null, loadGeneration:0 };
 
 // Keep every visible version label synchronized with the deployed server version.
 async function syncAppVersion(){
@@ -361,6 +361,33 @@ function rainfallColor(mm){return mm>=100?'#d94f59':mm>=50?'#ed9145':mm>=20?'#e6
 let rainfallRankingData=null;
 let rainfallMapPeriod='rain72';
 function currentRainfallPeriod(){return $('rainPeriod')?.value||'rain72';}
+function initNcrRainfallMap(){
+  const container=$('ncrWeatherMap');
+  if(!container||!window.L||state.ncrMap)return;
+  state.ncrMap=L.map(container,{scrollWheelZoom:false}).setView([14.58,121.03],10);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.ncrMap);
+}
+function renderNcrRainfallMap(){
+  if(!state.ncrMap||!rainfallRankingData)return;
+  const period=$('ncrMapPeriod')?.value||'rain72';
+  if(state.ncrRainLayer)state.ncrMap.removeLayer(state.ncrRainLayer);
+  const locations=(rainfallRankingData.ncrLocations||[]);
+  const points=locations.filter(x=>x.available&&Number.isFinite(Number(x.lat))&&Number.isFinite(Number(x.lon))&&x[period]!==null&&x[period]!==undefined&&x[period]!==''&&Number.isFinite(Number(x[period])));
+  state.ncrRainLayer=L.layerGroup(points.map(x=>{
+    const value=Number(x[period]),color=rainfallColor(value);
+    const label=period==='rain7'?'7-day':period==='rain24'?'24-hour':period==='rain48'?'48-hour':'72-hour';
+    const popup=`<div class="ncr-map-popup"><b>${escapeHtml(x.name)}</b><br><span>${label} rainfall forecast: <strong>${value.toFixed(1)} mm</strong></span><hr><span>24h: ${Number(x.rain24??0).toFixed(1)} mm</span><br><span>48h: ${Number(x.rain48??0).toFixed(1)} mm</span><br><span>72h: ${Number(x.rain72??0).toFixed(1)} mm</span><br><span>7-day: ${Number(x.rain7??0).toFixed(1)} mm</span><br><small>${escapeHtml(rainfallRankingData.source||'Forecast provider')} · model forecast</small></div>`;
+    return L.circleMarker([Number(x.lat),Number(x.lon)],{radius:9,weight:2,color:'#eaf6ff',fillColor:color,fillOpacity:.95})
+      .bindTooltip(escapeHtml(x.name),{direction:'top',offset:[0,-8],sticky:true})
+      .bindPopup(popup,{maxWidth:260});
+  })).addTo(state.ncrMap);
+  if(points.length){
+    const bounds=L.latLngBounds(points.map(x=>[Number(x.lat),Number(x.lon)]));
+    state.ncrMap.fitBounds(bounds,{padding:[35,35],maxZoom:11});
+  }else{
+    state.ncrMap.setView([14.58,121.03],10);
+  }
+}
 function renderRainfallCoverage(data){
   const coverage=$('rainCoverageDiagnostics');
   const ncrGrid=$('ncrRainfallGrid');
@@ -380,6 +407,7 @@ function renderRainfallCoverage(data){
       return `<article class="ncr-rain-card ${ok?'is-available':'is-unavailable'}"><div class="ncr-rain-card-head"><b>${escapeHtml(x.name)}</b><span class="ncr-status">${ok?'Forecast available':'Unavailable'}</span></div><small>Metro Manila · NCR</small><div class="ncr-rain-values">${ok?`<strong>${Number(x.rain24).toFixed(1)} <small>mm / 24h</small></strong><strong>${Number(x.rain72).toFixed(1)} <small>mm / 72h</small></strong>`:'<strong>—</strong><strong>Forecast unavailable</strong>'}</div>${!ok?`<p>${escapeHtml(x.reason||'No valid forecast returned.')}</p>`:''}</article>`;
     }).join('')||'<p class="muted">NCR location diagnostics were not supplied by the server.</p>';
   }
+  renderNcrRainfallMap();
 }
 function renderRainfallRanking(data){
   const list=$('rainRankList');if(!list)return;
@@ -446,6 +474,6 @@ async function loadSituationCenter(){await Promise.allSettled([loadRainfallRanki
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
 $('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',()=>{loadAll();loadSituationCenter();});$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);$('copyWeatherCaptionBtn').addEventListener('click',copyWeatherCaption);
-$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainPeriod').addEventListener('change',()=>{if(rainfallRankingData)renderRainfallRanking(rainfallRankingData);});$('rainMapPeriod').addEventListener('change',renderRainfallMapOverlay);$('downloadRainfallGraphicBtn').addEventListener('click',generateRainfallHotspotGraphic);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainPeriod').addEventListener('change',()=>{if(rainfallRankingData)renderRainfallRanking(rainfallRankingData);});$('rainMapPeriod').addEventListener('change',renderRainfallMapOverlay);$('ncrMapPeriod').addEventListener('change',renderNcrRainfallMap);$('downloadRainfallGraphicBtn').addEventListener('click',generateRainfallHotspotGraphic);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a));$('sideNav').classList.remove('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded','false');$('mobileNavBtn').textContent='☰'});
-function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();loadSituationCenter();
+function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();initNcrRainfallMap();loadAll();loadSituationCenter();

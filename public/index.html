@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#071426"><meta name="description" content="Cyxhunter Weather Alert PH — Philippine weather, rainfall accumulation and climate monitoring.">
-  <title>CYXHUNTER WEATHER ALERT PH v1.6.2</title>
+  <title>CYXHUNTER WEATHER ALERT PH v1.6.3</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -87,7 +87,7 @@
       </article>
     </section>
     <section class="section" id="provincial-rainfall">
-      <div class="section-head"><div><div class="eyebrow">NATIONAL RAINFALL SCREENING</div><h2>Advanced Philippine rainfall intelligence</h2><p class="section-sub">Expanded screening across 35 provincial, regional and NCR city reference locations, with dedicated NCR city monitoring and coverage diagnostics.</p></div><button class="btn btn-outline" id="refreshRainRankBtn">↻ Refresh outlook</button></div>
+      <div class="section-head"><div><div class="eyebrow">NATIONAL RAINFALL SCREENING</div><h2>Advanced Philippine rainfall intelligence</h2><p class="section-sub">Expanded screening across 35 provincial, regional and NCR city reference locations, with dedicated NCR city monitoring, coverage diagnostics and an interactive Metro Manila rainfall map.</p></div><button class="btn btn-outline" id="refreshRainRankBtn">↻ Refresh outlook</button></div>
       <article class="panel rainfall-intel-panel">
         <div class="rain-rank-meta"><span class="chart-tag">MODEL FORECAST · NOT OBSERVED RAINFALL</span><small id="rainRankUpdated" class="muted">Waiting for forecast data</small></div>
         <div class="rainfall-controls"><label>Forecast period <select id="rainPeriod"><option value="rain24">24-hour total</option><option value="rain48">48-hour total</option><option value="rain72" selected>72-hour total</option><option value="rain7">7-day total</option></select></label><label>Map overlay <select id="rainMapPeriod"><option value="rain24">24-hour rainfall</option><option value="rain48">48-hour rainfall</option><option value="rain72" selected>72-hour rainfall</option><option value="rain7">7-day rainfall</option></select></label><button class="btn btn-outline" id="downloadRainfallGraphicBtn">↓ Download hotspot graphic</button><a class="btn btn-outline" href="#consensus">Compare independent weather models ↓</a></div>
@@ -105,6 +105,18 @@
       <canvas id="rainfallHotspotCanvas" width="1080" height="1350" hidden></canvas>
     </section>
     <section class="section" id="map"><div class="section-head"><div><div class="eyebrow">LOCATION-BASED MONITORING</div><h2>Philippines weather map</h2><p class="section-sub">Select a point on the map to load a local forecast.</p></div></div><article class="panel map-panel"><div id="weatherMap"></div><div class="map-caption"><span><i class="map-dot"></i> Selected forecast point</span><span>Map © OpenStreetMap contributors</span></div></article></section>
+    <section class="section" id="ncr-weather-map">
+      <div class="section-head">
+        <div><div class="eyebrow">NCR CITY-LEVEL MONITORING</div><h2>Metro Manila rainfall hotspot map</h2><p class="section-sub">Select a city marker to inspect its forecast accumulation. Marker colors follow the selected forecast period.</p></div>
+        <div class="ncr-map-controls"><label for="ncrMapPeriod">Forecast period</label><select id="ncrMapPeriod"><option value="rain24">24-hour</option><option value="rain48">48-hour</option><option value="rain72" selected>72-hour</option><option value="rain7">7-day</option></select></div>
+      </div>
+      <article class="panel map-panel ncr-map-panel">
+        <div id="ncrWeatherMap" role="application" aria-label="Interactive NCR rainfall map"></div>
+        <div class="ncr-map-legend"><b>Forecast accumulation</b><span><i class="rain-key lower"></i> 0–19.9 mm</span><span><i class="rain-key moderate"></i> 20–49.9 mm</span><span><i class="rain-key high"></i> 50–99.9 mm</span><span><i class="rain-key very-high"></i> 100 mm or more</span></div>
+        <div class="map-caption"><span><i class="map-dot"></i> Eight NCR reference cities</span><span>Map © OpenStreetMap contributors</span></div>
+      </article>
+      <p class="small-note">Markers represent city reference coordinates, not barangay-level rainfall measurements. Forecast values are model guidance, not observed rainfall or official flood warnings.</p>
+    </section>
     <section class="section" id="sources"><div class="section-head"><div><div class="eyebrow">DATA PROVENANCE</div><h2>Sources & limitations</h2></div></div><div class="panel sources-panel"><div><b>Weather forecast & daily accumulation</b><span>Open-Meteo Forecast API · forecast model data</span><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener">Documentation ↗</a></div><div><b>Multi-model comparison</b><span>ECMWF IFS · NOAA GFS · DWD ICON (direct GRIB2 adapters); JMA GSM is a separate external model and is not a PAGASA model</span><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener">Model API documentation ↗</a></div><div><b>Seasonal forecast</b><span>Open-Meteo Seasonal API · ECMWF SEAS5 where available</span><a href="https://open-meteo.com/en/docs/seasonal-forecast-api" target="_blank" rel="noopener">Documentation ↗</a></div><div><b>ENSO / RONI</b><span>NOAA Climate Prediction Center Relative Oceanic Niño Index</span><a href="https://www.cpc.ncep.noaa.gov/data/indices/RONI.ascii.txt" target="_blank" rel="noopener">RONI data ↗</a></div><div><b>ENSO / MEI v2</b><span>NOAA Physical Sciences Laboratory Multivariate ENSO Index</span><a href="https://psl.noaa.gov/data/correlation/meiv2.data" target="_blank" rel="noopener">MEI v2 data ↗</a></div><div><b>ENSO / legacy ONI</b><span>NOAA Climate Prediction Center historical Oceanic Niño Index</span><a href="https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt" target="_blank" rel="noopener">ONI data ↗</a></div><div><b>PAGASA numerical model products</b><span>WRF D01 12 km and D02 3 km public forecast map products; numerical grid feed not yet verified</span><a href="https://pubfiles.pagasa.dost.gov.ph/nms/wrf/0view_pcp_swath_v2.html" target="_blank" rel="noopener">WRF rainfall products ↗</a></div><div class="disclaimer"><b>Important</b><p>This dashboard is an informational monitoring tool, not an official warning service. Weather models can change; forecasts have uncertainty. Rainfall accumulation is the sum of forecast daily precipitation and does not directly indicate flood depth. ENSO screening does not replace PAGASA's official ENSO assessment. Seasonal projections are probabilistic, not precise local forecasts.</p></div></div></section>
     <footer><span class="footer-brand">CYXHUNTER WEATHER ALERT PH</span><span class="footer-purpose">Weather awareness · Climate monitoring · Public preparedness</span><span class="footer-credit"><small>Developed by Mark Louie Dolot</small></span></footer>
   </main>

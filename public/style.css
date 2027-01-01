@@ -140,3 +140,16 @@ body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
 .ncr-rain-card>p{font-size:10px;color:var(--muted);line-height:1.4;margin:9px 0 0}
 @media(max-width:900px){.ncr-rainfall-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.ncr-rainfall-grid{grid-template-columns:1fr}.ncr-rainfall-heading>*{width:100%}}
+
+/* v1.6.3 dedicated Metro Manila rainfall hotspot map */
+.ncr-map-controls{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px}
+.ncr-map-controls select{min-width:135px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font:inherit}
+.ncr-map-panel{overflow:hidden}
+#ncrWeatherMap{width:100%;height:470px;min-height:360px;border-radius:12px;background:#b8dce5;z-index:1}
+.ncr-map-legend{display:flex;align-items:center;gap:15px;flex-wrap:wrap;padding:13px 15px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.ncr-map-legend>b{color:var(--text);margin-right:3px}
+.ncr-map-legend span{display:inline-flex;align-items:center;gap:5px}
+.ncr-map-popup{line-height:1.55;color:#14283b}
+.ncr-map-popup hr{border:0;border-top:1px solid #d5e0e8;margin:7px 0}
+.ncr-map-popup small{color:#5b7183}
+@media(max-width:600px){#ncrWeatherMap{height:390px;min-height:330px}.ncr-map-controls{width:100%;justify-content:space-between}.ncr-map-controls select{flex:1}}
