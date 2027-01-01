@@ -49,29 +49,71 @@ async function loadAll(){
   const generation=++state.loadGeneration;
   const requestLat=state.lat,requestLon=state.lon,requestPlace=state.place;
   $('refreshBtn').disabled=true;$('refreshBtn').innerHTML='↻ <span>Loading…</span>';$('updatedAt').textContent='Updating…';
-  const [weatherResult,ensoResult]=await Promise.allSettled([
-    getJSON(`/api/weather?lat=${requestLat}&lon=${requestLon}`),
-    getJSON('/api/enso')
-  ]);
-  if(generation!==state.loadGeneration)return;
-  if(weatherResult.status==='fulfilled'){
-    const weather=weatherResult.value;state.weather=weather;renderWeather(weather);
-    if(weather._meta?.stale){
-      $('updatedAt').textContent='Showing cached weather · '+(weather._meta.provider||'Weather source')+' · '+new Date(weather._meta.fetchedAt).toLocaleString('en-PH');
-      toast('Weather provider is temporarily limiting requests. Showing the last saved forecast.');
+  try{
+    const [weatherResult,ensoResult]=await Promise.allSettled([
+      getJSON(`/api/weather?lat=${requestLat}&lon=${requestLon}`),
+      getJSON('/api/enso')
+    ]);
+    if(generation!==state.loadGeneration)return;
+    if(weatherResult.status==='fulfilled'){
+      const weather=weatherResult.value;state.weather=weather;renderWeather(weather);renderShareGraphic();
+      if(weather._meta?.stale){
+        $('updatedAt').textContent='Showing cached weather · '+(weather._meta.provider||'Weather source')+' · '+new Date(weather._meta.fetchedAt).toLocaleString('en-PH');
+        toast('Weather provider is temporarily limiting requests. Showing the last saved forecast.');
+      }else{
+        $('updatedAt').textContent='Updated '+new Date(weather._meta?.fetchedAt||Date.now()).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+' · '+(weather._meta?.provider||'Open-Meteo')+(weather._meta?.fallback?' (backup)':'')+(weather._meta?.cached?' · cached':'');
+      }
     }else{
-      $('updatedAt').textContent='Updated '+new Date(weather._meta?.fetchedAt||Date.now()).toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})+' · '+(weather._meta?.provider||'Open-Meteo')+(weather._meta?.fallback?' (backup)':'')+(weather._meta?.cached?' · cached':'');
+      toast(weatherResult.reason.message);$('updatedAt').textContent='Weather update unavailable';
+      $('shareStatus').textContent='A share graphic needs a valid weather forecast. Try refreshing later.';
     }
-  }else{
-    toast(weatherResult.reason.message);$('updatedAt').textContent='Weather update unavailable';
+    if(ensoResult.status==='fulfilled')renderEnso(ensoResult.value);
+    else renderEnso({error:ensoResult.reason.message});
+    loadSeasonal(generation,requestLat,requestLon,requestPlace);
+    loadConsensus(generation,requestLat,requestLon);
+  }catch(error){toast(error.message||'Weather dashboard update failed.');}
+  finally{
+    if(generation===state.loadGeneration){$('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';}
   }
-  if(ensoResult.status==='fulfilled')renderEnso(ensoResult.value);
-  else renderEnso({error:ensoResult.reason.message});
-  loadSeasonal(generation,requestLat,requestLon,requestPlace);
-  loadConsensus(generation,requestLat,requestLon);
-  if(generation!==state.loadGeneration)return;
-  $('refreshBtn').disabled=false;$('refreshBtn').innerHTML='↻ <span>Refresh data</span>';
 }
+
+function roundedRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function wrapCanvasText(ctx,text,x,y,maxWidth,lineHeight,maxLines=3){
+  const words=String(text||'').split(/\s+/);let line='',lines=0;
+  for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxWidth&&line){ctx.fillText(line,x,y+lines*lineHeight);line=word;lines++;if(lines>=maxLines)return;}else line=test;}
+  if(line&&lines<maxLines)ctx.fillText(line,x,y+lines*lineHeight);
+}
+function renderShareGraphic(){
+  const canvas=$('weatherShareCanvas'),d=state.weather;if(!canvas||!d?.current||!d?.daily)return;
+  const ctx=canvas.getContext('2d'),c=d.current,day=d.daily,precip=day.precipitation_sum||[],hi=day.temperature_2m_max||[],lo=day.temperature_2m_min||[];
+  const rain24=sum(precip,1),rain72=sum(precip,3),rain7=sum(precip,7),place=state.place||'Selected Philippine location';
+  const provider=d._meta?.provider||'Weather provider';const fetched=d._meta?.fetchedAt?new Date(d._meta.fetchedAt):new Date();
+  const dateText=fetched.toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'});
+  const gradient=ctx.createLinearGradient(0,0,1080,1920);gradient.addColorStop(0,'#071426');gradient.addColorStop(.55,'#103b5d');gradient.addColorStop(1,'#071426');ctx.fillStyle=gradient;ctx.fillRect(0,0,1080,1920);
+  ctx.fillStyle='rgba(91,204,245,.12)';ctx.beginPath();ctx.arc(930,230,270,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(91,204,245,.08)';ctx.beginPath();ctx.arc(80,1640,340,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#77dcff';ctx.font='700 34px Arial';ctx.fillText('CYXHUNTER WEATHER PULSE',72,105);
+  ctx.fillStyle='#a9c8dd';ctx.font='500 22px Arial';ctx.fillText('PHILIPPINES WEATHER INTELLIGENCE',72,148);
+  ctx.fillStyle='#fff';ctx.font='700 54px Arial';wrapCanvasText(ctx,place,72,260,900,65,2);
+  ctx.fillStyle='#b8d5e8';ctx.font='500 25px Arial';ctx.fillText('LOCAL WEATHER UPDATE',72,370);
+  roundedRect(ctx,64,420,952,490,34);ctx.fillStyle='rgba(255,255,255,.09)';ctx.fill();ctx.strokeStyle='rgba(143,218,247,.25)';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='700 142px Arial';ctx.fillText(`${fmt(c.temperature_2m)}°`,105,610);
+  ctx.fillStyle='#8de0ff';ctx.font='600 34px Arial';ctx.fillText(weatherText(c.weather_code).toUpperCase(),110,675);
+  ctx.fillStyle='#d4e8f5';ctx.font='500 25px Arial';ctx.fillText(`Feels like ${fmt(c.apparent_temperature)}°C`,110,730);
+  const stats=[['HUMIDITY',`${fmt(c.relative_humidity_2m)}%`],['WIND',`${fmt(c.wind_speed_10m)} km/h`],['GUSTS',`${fmt(c.wind_gusts_10m)} km/h`],['PRESSURE',`${fmt(c.surface_pressure,0)} hPa`]];
+  stats.forEach((item,i)=>{const x=110+(i%2)*440,y=800+Math.floor(i/2)*62;ctx.fillStyle='#9bbbd0';ctx.font='600 17px Arial';ctx.fillText(item[0],x,y);ctx.fillStyle='#fff';ctx.font='700 26px Arial';ctx.fillText(item[1],x,y+31)});
+  ctx.fillStyle='#fff';ctx.font='700 34px Arial';ctx.fillText('RAINFALL OUTLOOK',72,1010);
+  const rainCards=[['NEXT 24 HOURS',`${fmt(rain24,1)} mm`],['NEXT 72 HOURS',`${fmt(rain72,1)} mm`],['NEXT 7 DAYS',`${fmt(rain7,1)} mm`]];
+  rainCards.forEach((item,i)=>{const x=64+i*324;roundedRect(ctx,x,1050,300,190,22);ctx.fillStyle='rgba(255,255,255,.09)';ctx.fill();ctx.fillStyle='#9ecce4';ctx.font='600 17px Arial';ctx.fillText(item[0],x+22,1095);ctx.fillStyle='#fff';ctx.font='700 42px Arial';ctx.fillText(item[1],x+22,1165)});
+  ctx.fillStyle='#fff';ctx.font='700 32px Arial';ctx.fillText('TODAY’S TEMPERATURE',72,1345);
+  ctx.fillStyle='#ffbd82';ctx.font='700 52px Arial';ctx.fillText(`HIGH ${fmt(hi[0])}°C`,72,1425);ctx.fillStyle='#8bd9ff';ctx.fillText(`LOW ${fmt(lo[0])}°C`,550,1425);
+  ctx.fillStyle='#b8d5e8';ctx.font='500 22px Arial';ctx.fillText(`Source: ${provider}`,72,1585);ctx.fillText(`Updated: ${dateText} · Philippine Time`,72,1625);
+  ctx.fillStyle='#fff';ctx.font='700 25px Arial';ctx.fillText('Know the weather. Prepare ahead. Share responsibly.',72,1740);
+  ctx.fillStyle='#91aec3';ctx.font='500 18px Arial';wrapCanvasText(ctx,'Informational model-based forecast, not an official warning. Check PAGASA for official advisories.',72,1800,900,28,2);
+  ctx.fillStyle='#67c9ef';ctx.font='700 20px Arial';ctx.fillText('CYXHUNTER WEATHER ALERT PH',72,1880);
+  $('shareStatus').textContent=`Graphic ready · ${provider} · ${dateText}`;$('generateShareBtn').disabled=false;$('shareWeatherBtn').disabled=false;$('downloadWeatherBtn').disabled=false;
+}
+function downloadShareGraphic(){const canvas=$('weatherShareCanvas');if(!canvas||!state.weather)return;const link=document.createElement('a');link.download=`cyxhunter-weather-${(state.place||'philippines').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}.png`;link.href=canvas.toDataURL('image/png');link.click();}
+async function shareWeatherGraphic(){const canvas=$('weatherShareCanvas');if(!canvas||!state.weather)return;canvas.toBlob(async blob=>{if(!blob)return toast('Could not create the weather graphic.');const file=new File([blob],'cyxhunter-weather-update.png',{type:'image/png'});try{if(navigator.canShare?.({files:[file]})&&navigator.share){await navigator.share({title:`Weather update: ${state.place}`,text:'Local weather outlook from CYXHUNTER WEATHER ALERT PH.',files:[file]});}else{downloadShareGraphic();toast('Image downloaded. You can attach it to your Facebook post.');}}catch(error){if(error.name!=='AbortError')toast('Sharing is unavailable. Download the PNG instead.');}},'image/png');}
 
 function escapeHtml(value=''){
   return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -312,6 +354,7 @@ async function loadConsensus(generation=state.loadGeneration,requestLat=state.la
 
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
-$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('consensusRefresh').addEventListener('click',loadConsensus);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
-$('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a))});
+$('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',loadAll);$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);
+$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a));$('sideNav').classList.remove('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded','false');$('mobileNavBtn').textContent='☰'});
 function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();loadAll();

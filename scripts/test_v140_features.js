@@ -1,0 +1,16 @@
+const fs = require('fs');
+const assert = require('assert');
+const html = fs.readFileSync('public/index.html', 'utf8');
+const app = fs.readFileSync('public/app.js', 'utf8');
+const server = fs.readFileSync('server.js', 'utf8');
+const pkg = require('../package.json');
+assert.strictEqual(pkg.version, '1.4.0');
+assert(html.includes('id="share-studio"'));
+assert(html.includes('id="weatherShareCanvas"'));
+assert(html.includes('id="mobileNavBtn"'));
+assert(app.includes('function renderShareGraphic()'));
+assert(app.includes('function downloadShareGraphic()'));
+assert(app.includes('function shareWeatherGraphic()'));
+assert(server.includes("app.use('/api',rateLimit({windowMs:60_000,max:120}))"));
+assert(server.includes('MODEL_DIAGNOSTIC_VERSION = APP_VERSION'));
+console.log('PASS: v1.4.0 shareable weather graphic, mobile navigation, API throttling and version synchronization.');

@@ -1,4 +1,16 @@
-# CYXHUNTER WEATHER ALERT PH — v1.3.35
+# CYXHUNTER WEATHER ALERT PH — v1.4.0
+
+## v1.4.0 – Viral Weather Intelligence Upgrade
+
+- Added a shareable 9:16 weather report generator using the currently validated dashboard forecast.
+- Added PNG download and native device sharing where supported; browsers without file sharing fall back to download.
+- Share graphics include selected location, current conditions, rainfall accumulation, daily high/low, provider attribution, Philippine-time update timestamp, and an informational-not-official-warning disclaimer.
+- Added mobile navigation for the monitoring sections.
+- Added lightweight in-memory API throttling and a stricter request limit for resource-intensive direct model comparisons.
+- Improved the main refresh lifecycle so the refresh control is restored after handled request/render errors.
+- Synchronized package, visible application, and model diagnostic version reporting to v1.4.0.
+- Retained the existing free-data providers and independent model acquisition pipeline. No Windy integration or paid AI API was added.
+
 
 A standalone Philippine weather and climate monitoring website built with Node.js/Express, vanilla JavaScript, Leaflet and Chart.js. It uses free public data services and does not require a paid AI API.
 

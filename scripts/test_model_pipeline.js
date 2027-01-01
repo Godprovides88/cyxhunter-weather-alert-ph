@@ -4,7 +4,7 @@ const client=fs.readFileSync('public/app.js','utf8');
 const docker=fs.readFileSync('Dockerfile','utf8');
 const pkg=require('../package.json');
 const assert=require('assert');
-assert.equal(pkg.version,'1.3.35');
+assert.equal(pkg.version,'1.4.0');
 assert.match(server,/const VENV_PYTHON = '\/opt\/venv\/bin\/python'/);
 assert.match(server,/fsSync\.existsSync\(VENV_PYTHON\) \? VENV_PYTHON/);
 assert.match(server,/const PYTHON_BIN = fsSync\.existsSync/);
@@ -35,7 +35,7 @@ assert.match(server,/ldconfig',\['-p'\]/);
 assert.match(server,/pythonExecutable:PYTHON_BIN/);
 console.log('PASS: enforced Docker venv selection, dynamic ecCodes library discovery, Docker import smoke tests, staged model acquisition, DWD deadline, request timeout and enabled-model reporting.');
 
-assert.match(server,/MODEL_DIAGNOSTIC_VERSION = '1\.3\.34'/);
+assert.match(server,/MODEL_DIAGNOSTIC_VERSION = APP_VERSION/);
 assert.match(server,/missingForecastHours:result.missingForecastHours/);
 assert.match(server,/sampleCounts,error:result.status==='available'/);
 assert.match(client,/files \$\{x\.decodedFiles\?\?0\}\/\$\{x\.requestedFiles\}/);

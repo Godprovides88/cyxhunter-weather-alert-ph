@@ -16,6 +16,25 @@ const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Lightweight in-memory API throttling. This protects public endpoints from
+// accidental refresh loops without adding a paid dependency. Render restarts
+// reset counters; use an external shared store only if horizontal scaling is added.
+const apiRateWindows = new Map();
+function rateLimit({windowMs=60_000,max=90,message='Too many requests. Please wait before retrying.'}={}) {
+  return (req,res,next)=>{
+    const now=Date.now(),key=`${req.ip||req.socket.remoteAddress}:${req.path}`;
+    let entry=apiRateWindows.get(key);
+    if(!entry||now-entry.startedAt>=windowMs){entry={startedAt:now,count:0};apiRateWindows.set(key,entry);}
+    entry.count++;
+    if(entry.count>max){const retry=Math.max(1,Math.ceil((windowMs-(now-entry.startedAt))/1000));res.set('Retry-After',String(retry));return res.status(429).json({error:message,retryAfterSeconds:retry});}
+    if(apiRateWindows.size>5000){for(const [k,v] of apiRateWindows)if(now-v.startedAt>windowMs*2)apiRateWindows.delete(k);}
+    next();
+  };
+}
+app.set('trust proxy',1);
+app.use('/api',rateLimit({windowMs:60_000,max:120}));
+
+
 const cache = new Map();
 const inFlight = new Map();
 const cooldowns = new Map();
@@ -466,7 +485,7 @@ const GRIB_CACHE = new Map();
 const GRIB_TTL = 30 * 60 * 1000;
 const CONSENSUS_INFLIGHT = new Map();
 const MODEL_TIMEOUT_DEFAULTS = {ecmwf_ifs:180000,noaa_gfs:180000,dwd_icon:300000};
-const MODEL_DIAGNOSTIC_VERSION = '1.3.34';
+const MODEL_DIAGNOSTIC_VERSION = APP_VERSION;
 const DIRECT_MODELS = [
   {id:'ecmwf_ifs',name:'ECMWF IFS',family:'ECMWF',source:'ECMWF Open Data',enabled:true},
   {id:'noaa_gfs',name:'NOAA GFS',family:'NOAA/NCEP',source:'NOAA NOMADS',enabled:true},
@@ -648,7 +667,7 @@ async function buildConsensusResponse(lat,lon){
   return {location:{latitude:lat,longitude:lon,timezone:'Asia/Manila'},acquisitionElapsedMs:Date.now()-acquisitionStartedAt,acquisitionSchedule:{stages:[{name:'ECMWF IFS + NOAA GFS',elapsedMs:firstStageElapsedMs},{name:'DWD ICON',elapsedMs:dwdElapsedMs}],note:'DWD full-grid acquisition starts after ECMWF and NOAA finish to reduce resource contention.'},generatedAt:new Date().toISOString(),gateway:'Direct official-source GRIB2 acquisition; no Open-Meteo consensus gateway',decoder:'ECMWF ecCodes',methodology:'Only downloaded and decoded official-source GRIB2 fields are included. Forecast fields are grouped by Asia/Manila valid date. Temperature extrema are based on six-hourly samples, not hourly-resolution extrema. Precipitation accumulations are de-accumulated by forecast step when GRIB metadata identifies cumulative-from-cycle-start fields. Wind speed is calculated from paired 10 m U/V components. Equal-weight mean and median are emitted only when at least two independent models provide the same variable for the same date.',models,daily:consensus.daily,quality,summary:{requestedModels:models.filter(m=>m.enabled).length,configuredModels:models.length,availableModels:available.length,sharedConsensusVariables:consensus.sharedVariableCount,consensusLabel,minimumModelsForConsensus:2,productionReady,notes:['ECMWF and NOAA adapters use direct official-source GRIB2 acquisition and ecCodes point sampling.','Temperature daily extrema are sampled at six-hour forecast intervals; they are not hourly extrema.','A single model may provide a forecast, but no mean/median consensus is shown unless a second independent model supplies the same date and variable.','Rainfall disagreement is screened and flagged; overlapping cumulative and interval accumulations are not added together.','DWD ICON Global is attempted from the DWD v1 Open Data tree on its native unstructured grid; only successfully downloaded and decoded point samples are included. Per-model diagnostics expose retrieval duration, file coverage, missing forecast hours, sample counts and failure details.','JMA remains disabled pending public-access, coverage and reuse verification.','Open-Meteo → MET Norway remains separate for the primary dashboard.']},attribution:'ECMWF Open Data: CC BY 4.0 attribution required. NOAA NOMADS source attribution and applicable terms apply. JMA remains disabled pending public-access, coverage and reuse verification. DWD source attribution is required under CC BY 4.0.'};
 }
 
-app.get('/api/consensus',async(req,res)=>{
+app.get('/api/consensus',rateLimit({windowMs:60_000,max:5,message:'Model comparison is resource-intensive. Please wait before requesting another run.'}),async(req,res)=>{
   const lat=Number(req.query.lat),lon=Number(req.query.lon);
   if(!validCoords(lat,lon))return res.status(400).json({error:'Valid latitude and longitude are required.'});
   const key=`${lat.toFixed(2)}:${lon.toFixed(2)}`;
