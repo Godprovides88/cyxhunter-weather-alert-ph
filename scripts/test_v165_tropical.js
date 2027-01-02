@@ -6,7 +6,7 @@ const {extractPageText}=require('../lib/pagasa');
 const server=fs.readFileSync('server.js','utf8');
 const docker=fs.readFileSync('Dockerfile','utf8');
 const app=fs.readFileSync('public/app.js','utf8');
-assert.strictEqual(pkg.version,'1.6.5');
+assert.strictEqual(pkg.version,'1.6.6');
 const nav='<nav>'+('Weather Tropical Cyclone '.repeat(700))+'</nav>';
 const page=nav+'<main><h1>TC-Threat Potential Forecast</h1><p>Date : December 28, 2026 - January 10, 2027</p><a href="https://pubfiles.pagasa.dost.gov.ph/tcthreat.pdf">TC-Threat Potential Forecast PDF</a></main>';
 const pageText=extractPageText(page,30000);

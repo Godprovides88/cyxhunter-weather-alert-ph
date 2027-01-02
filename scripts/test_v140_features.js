@@ -4,7 +4,7 @@ const html = fs.readFileSync('public/index.html', 'utf8');
 const app = fs.readFileSync('public/app.js', 'utf8');
 const server = fs.readFileSync('server.js', 'utf8');
 const pkg = require('../package.json');
-assert.strictEqual(pkg.version, '1.6.5');
+assert.strictEqual(pkg.version, '1.6.6');
 assert(html.includes('id="share-studio"'));
 assert(html.includes('id="weatherShareCanvas"'));
 assert(html.includes('id="mobileNavBtn"'));

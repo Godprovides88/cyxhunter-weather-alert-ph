@@ -4,7 +4,7 @@ const pkg=require('../package.json');
 const html=fs.readFileSync('public/index.html','utf8');
 const app=fs.readFileSync('public/app.js','utf8');
 const css=fs.readFileSync('public/style.css','utf8');
-assert.strictEqual(pkg.version,'1.6.5');
+assert.strictEqual(pkg.version,'1.6.6');
 assert(html.includes('id="ncr-weather-map"'));
 assert(html.includes('id="ncrWeatherMap"'));
 assert(html.includes('id="ncrMapPeriod"'));

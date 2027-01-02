@@ -1,4 +1,14 @@
-# CYXHUNTER WEATHER ALERT PH — v1.6.5
+# CYXHUNTER WEATHER ALERT PH — v1.6.6
+
+## v1.6.6 – Cyclone Lifecycle & Forecast Date Accuracy
+
+- Corrects PAGASA Week-2 January date years when the PDF repeats the prior year.
+- Classifies GDACS records as active, recent, historical or undated using available event dates/status.
+- Separates historical cyclone records from active/recent monitoring in the dashboard.
+- Keeps historical events out of the operational active/recent map while retaining them in the records list.
+- Adds lifecycle counts and clearer event labels.
+- Preserves PAGASA, GDACS, rainfall, ENSO and existing weather model integrations.
+- Does not claim a reported GDACS geometry is an official forecast track or add unimplemented basin-wide LPA detection.
 
 ## v1.6.5 – PAGASA & GDACS Tropical Feed Reliability
 

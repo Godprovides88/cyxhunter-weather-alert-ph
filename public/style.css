@@ -177,3 +177,13 @@ body.light .share-preview{box-shadow:0 12px 30px rgba(20,50,70,.15)}
 .tropical-sources small{font-size:10px;color:var(--muted);text-transform:capitalize}
 @media(max-width:720px){.tropical-intel-grid,.tropical-track-list{grid-template-columns:1fr}.tropical-sources{grid-template-columns:repeat(2,minmax(0,1fr))}.tropical-track-map{height:320px}}
 @media(max-width:420px){.tropical-sources{grid-template-columns:1fr}}
+
+/* v1.6.6 cyclone lifecycle separation */
+.tropical-event-group{margin:10px 0 16px}
+.tropical-event-group h4{margin:12px 0 8px;font-size:13px;letter-spacing:.04em;color:var(--text)}
+.tropical-event-group.active h4{color:#e34e5d}
+.tropical-event-group.recent h4{color:#e5b45b}
+.tropical-event-group.historical h4,.tropical-event-group.undated h4{color:var(--muted)}
+.tropical-event-group .tropical-track-list{margin:0}
+.tropical-track-card .tropical-lifecycle{font-size:10px;letter-spacing:.06em;font-weight:700;color:var(--muted)}
+.tropical-event-group.historical .tropical-track-card{opacity:.82}

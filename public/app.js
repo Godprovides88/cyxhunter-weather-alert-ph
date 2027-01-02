@@ -478,24 +478,38 @@ function renderTropicalIntel(data){
   $('tcThreatPdf').href=threat.pdfUrl||threat.pageUrl||'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast';
   $('tcThreatPdf').textContent=threat.pdfUrl?'Open latest PAGASA forecast PDF ↗':'Open PAGASA forecast page ↗';
   const events=tracks.events||[];
-  $('tropicalTrackCount').textContent=`${events.length} reported tracks/events`;
-  $('tropicalTrackList').innerHTML=events.map(e=>`<article class="tropical-track-card"><div><b>${escapeHtml(e.name)}</b><span class="chart-tag">${escapeHtml(e.alertLevel||'status unknown')}</span></div><small>${escapeHtml(e.country||'Location not specified')} · ${e.track?.length||0} mapped point(s)</small>${e.fromDate?`<small>From ${escapeHtml(e.fromDate)}</small>`:''}${e.publishedAt?`<small>Published ${escapeHtml(e.publishedAt)}</small>`:''}${e.url?`<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">Event details ↗</a>`:''}</article>`).join('')||'<p class="muted">No recent GDACS tropical cyclone events were returned. This does not establish that no LPA or developing disturbance exists.</p>';
+  const lifecycle=e=>['active','recent','historical'].includes(e.lifecycle)?e.lifecycle:'undated';
+  const activeEvents=events.filter(e=>lifecycle(e)==='active');
+  const recentEvents=events.filter(e=>lifecycle(e)==='recent');
+  const historicalEvents=events.filter(e=>lifecycle(e)==='historical');
+  const undatedEvents=events.filter(e=>lifecycle(e)==='undated');
+  const counts=tracks.lifecycleCounts||{active:activeEvents.length,recent:recentEvents.length,historical:historicalEvents.length,undated:undatedEvents.length};
+  $('tropicalTrackCount').textContent=`${counts.active||0} active · ${counts.recent||0} recent · ${counts.historical||0} historical`;
+  const renderGroup=(title,items,kind)=>items.length?`<section class="tropical-event-group ${kind}"><h4>${title} (${items.length})</h4><div class="tropical-track-list">${items.map(e=>`<article class="tropical-track-card"><div><b>${escapeHtml(e.name)}</b><span class="chart-tag">${escapeHtml(e.alertLevel||'status unknown')}</span></div><small>${escapeHtml(e.country||'Location not specified')} · ${e.track?.length||0} mapped point(s)</small><small class="tropical-lifecycle">${kind.toUpperCase()}</small>${e.fromDate?`<small>From ${escapeHtml(e.fromDate)}</small>`:''}${e.toDate?`<small>To ${escapeHtml(e.toDate)}</small>`:''}${e.publishedAt?`<small>Published ${escapeHtml(e.publishedAt)}</small>`:''}${e.url?`<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">Event details ↗</a>`:''}</article>`).join('')}</div></section>`:'';
+  $('tropicalTrackList').innerHTML=
+    renderGroup('Active cyclones',activeEvents,'active')+
+    renderGroup('Recently ended events',recentEvents,'recent')+
+    renderGroup('Historical cyclone records',historicalEvents,'historical')+
+    renderGroup('Events with unknown dates',undatedEvents,'undated')||
+    '<p class="muted">No GDACS tropical cyclone events were returned. This does not establish that no LPA or developing disturbance exists.</p>';
   if(state.tropicalMap&&state.tropicalTrackLayer){
     state.tropicalTrackLayer.clearLayers();
     const bounds=[];
-    events.forEach(e=>{
+    // Keep the operational map focused on active and recent events. Historical
+    // tracks remain available in the grouped list and cannot masquerade as live.
+    [...activeEvents,...recentEvents].forEach(e=>{
       const coords=(e.track||[]).map(c=>[Number(c[1]),Number(c[0])]).filter(c=>Number.isFinite(c[0])&&Number.isFinite(c[1]));
       if(!coords.length)return;
       const color=e.alertLevel==='red'?'#e34e5d':e.alertLevel==='orange'?'#f39b43':'#45b9d4';
       if(e.geometryRole==='area'&&coords.length>2)L.polygon(coords,{color,weight:2,opacity:.85,fillColor:color,fillOpacity:.12}).addTo(state.tropicalTrackLayer);
-      else if(coords.length>1)L.polyline(coords,{color,weight:3,opacity:.9,dashArray:'7 5'}).addTo(state.tropicalTrackLayer);
+      else if(coords.length>1)L.polyline(coords,{color,weight:3,opacity:.9}).addTo(state.tropicalTrackLayer);
       const last=coords[coords.length-1];
       L.circleMarker(last,{radius:7,color:'#fff',weight:2,fillColor:color,fillOpacity:.95})
-        .bindPopup(`<b>${escapeHtml(e.name)}</b><br>GDACS reported ${e.geometryRole==='area'?'event area':'event geometry'}<br>Alert level: ${escapeHtml(e.alertLevel)}<br><small>Not necessarily a forecast track.</small>`).addTo(state.tropicalTrackLayer);
+        .bindPopup(`<b>${escapeHtml(e.name)}</b><br>GDACS reported ${e.geometryRole==='area'?'event area':'event geometry'}<br>Lifecycle: ${escapeHtml(lifecycle(e))}<br>Alert level: ${escapeHtml(e.alertLevel)}<br><small>Reported geometry, not necessarily a forecast track.</small>`).addTo(state.tropicalTrackLayer);
       bounds.push(...coords);
     });
     if(bounds.length)state.tropicalMap.fitBounds(bounds,{padding:[25,25],maxZoom:6});
-    else state.tropicalMap.setView([15,135],4);
+    else state.tropicalMap.setView([12.5,123],4);
   }
   $('tropicalSourceList').innerHTML=(data?.sources||[]).map(s=>`<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><b>${escapeHtml(s.name)}</b><small>${escapeHtml(s.status)}</small></a>`).join('');
 }

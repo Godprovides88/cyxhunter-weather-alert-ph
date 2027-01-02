@@ -14,7 +14,7 @@ const VENV_PYTHON = '/opt/venv/bin/python';
 const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 const { PAGE_SOURCES, extractPageText } = require('./lib/pagasa');
-const { normalizeGdacs, parsePagasaThreatPage, parseThreatForecastText, parseGdacsRss, relevantLines } = require('./lib/tropical');
+const { normalizeGdacs, parsePagasaThreatPage, parseThreatForecastText, parseGdacsRss, relevantLines, classifyGdacsEvents } = require('./lib/tropical');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -594,6 +594,8 @@ app.get('/api/tropical-intelligence',async(_req,res)=>{
     const lpaLines=relevantLines(bulletinText).filter(line=>/low pressure|\bLPA\b/i.test(line));
     const cycloneLines=relevantLines(bulletinText).filter(line=>/tropical depression|tropical storm|typhoon|severe tropical/i.test(line));
     const gdacs=gdacsResult.status==='fulfilled'?gdacsResult.value:{available:false,events:[],provider:null,url:null,errors:[String(gdacsResult.reason?.message||gdacsResult.reason)]};
+    const classifiedEvents=classifyGdacsEvents(gdacs.events||[],Date.now());
+    const lifecycleCounts=classifiedEvents.reduce((counts,event)=>{counts[event.lifecycle]=(counts[event.lifecycle]||0)+1;return counts;},{active:0,recent:0,historical:0,undated:0});
     const data={
       ok:Boolean(threat.available||bulletins.some(x=>x.text)||gdacs.available),checkedAt:new Date().toISOString(),
       lpa:{status:lpaLines.length?'mentioned_in_official_bulletin':'no_lpa_mention_found_in_retrieved_bulletins',lines:lpaLines,
@@ -601,7 +603,7 @@ app.get('/api/tropical-intelligence',async(_req,res)=>{
         interpretation:lpaLines.length?'PAGASA bulletin text contains an LPA reference. Open the official bulletin to confirm its current status.':'No LPA reference was found in the retrieved official bulletin/advisory text. This is not proof that no disturbance exists.'},
       formationOutlook:{...threat,authority:'PAGASA',horizon:'Up to 2 weeks',basis:'PAGASA TC Threat Potential Forecast, based on NCEP-GEFS guidance and the CWB TC-tracking algorithm.'},
       officialCycloneBulletins:{available:bulletins.some(x=>x.text),lines:cycloneLines,bulletins},
-      observedOrReportedTracks:{provider:gdacs.provider||'GDACS',available:gdacs.available,events:gdacs.events||[],sourceUrl:gdacs.url,error:gdacs.errors?.join(' | ')||null,
+      observedOrReportedTracks:{provider:gdacs.provider||'GDACS',available:gdacs.available,events:classifiedEvents,lifecycleCounts,sourceUrl:gdacs.url,error:gdacs.errors?.join(' | ')||null,
         note:'GDACS geometry is reported event geometry where supplied; it is not automatically a forecast track.'},
       modelGuidance:{availableModels:['ECMWF IFS','NOAA GFS','DWD ICON'],note:'Existing direct-GRIB adapters sample requested points. This release does not mislabel point samples as basin-wide circulation detection.'},
       sources:[
