@@ -5,7 +5,7 @@ const server=fs.readFileSync('server.js','utf8');
 const html=fs.readFileSync('public/index.html','utf8');
 const app=fs.readFileSync('public/app.js','utf8');
 const css=fs.readFileSync('public/style.css','utf8');
-assert.strictEqual(pkg.version,'1.6.4');
+assert.strictEqual(pkg.version,'1.6.5');
 for(const field of ['configuredCount','availableCount','unavailableCount','missingLocations','ncrLocations']) assert(server.includes(field),`server response missing ${field}`);
 assert(html.includes('id="ncrRainfallGrid"'));
 assert(html.includes('id="rainCoverageDiagnostics"'));

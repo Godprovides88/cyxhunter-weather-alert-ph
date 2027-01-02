@@ -6,7 +6,7 @@ const server=fs.readFileSync('server.js','utf8');
 const html=fs.readFileSync('public/index.html','utf8');
 const app=fs.readFileSync('public/app.js','utf8');
 const css=fs.readFileSync('public/style.css','utf8');
-assert.strictEqual(pkg.version,'1.6.4');
+assert.strictEqual(pkg.version,'1.6.5');
 const page='<p>TC-Threat Potential Forecast</p><p>Date : Jan 1 - Jan 14, 2027</p><a href="/files/tc-threat.pdf">TC-Threat Potential Forecast PDF</a>';
 const parsed=parsePagasaThreatPage(page,'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast',x=>x.replace(/<[^>]+>/g,'\n'));
 assert(parsed.available);

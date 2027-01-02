@@ -20,7 +20,7 @@ RUN npm install --omit=dev
 COPY . .
 RUN python3 -m venv --system-site-packages /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/python -m pip install --no-cache-dir ecmwf-opendata \
+    && /opt/venv/bin/python -m pip install --no-cache-dir ecmwf-opendata pypdf \
     && test -x /opt/venv/bin/python \
     && /opt/venv/bin/python -c "import sys, eccodes, ecmwflibs; from ecmwf.opendata import Client; print('Python:', sys.executable); print('ecCodes:', eccodes.codes_get_api_version()); print('ecmwflibs:', ecmwflibs.__file__); print('ECMWF Open Data client: OK')" \
     && chmod +x /app/scripts/grib_point.py /app/scripts/fetch_and_sample.py /app/scripts/test_grib_aggregation.py

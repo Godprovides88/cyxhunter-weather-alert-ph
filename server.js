@@ -14,7 +14,7 @@ const VENV_PYTHON = '/opt/venv/bin/python';
 const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 const { PAGE_SOURCES, extractPageText } = require('./lib/pagasa');
-const { normalizeGdacs, parsePagasaThreatPage, relevantLines } = require('./lib/tropical');
+const { normalizeGdacs, parsePagasaThreatPage, parseThreatForecastText, parseGdacsRss, relevantLines } = require('./lib/tropical');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -508,41 +508,84 @@ app.get('/api/typhoon-monitor',async(_req,res)=>{
 let tropicalIntelCache={time:0,data:null},tropicalIntelInFlight=null;
 const TROPICAL_SOURCES={
   pagasaThreat:'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast',
-  gdacs:'https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH',
+  gdacs:'https://www.gdacs.org/gdacsapi/api/Events/geteventlist/SEARCH',
+  gdacsRss7d:'https://www.gdacs.org/xml/rss_tc_7d.xml',
+  gdacsRss3m:'https://www.gdacs.org/xml/rss_tc_3m.xml',
   ecmwfOpenData:'https://www.ecmwf.int/en/forecasts/datasets/open-data',
   noaaNomads:'https://nomads.ncep.noaa.gov/',
   ibtracs:'https://www.ncei.noaa.gov/products/international-best-track-archive'
 };
 async function fetchTropicalSource(url,accept='text/html'){
-  const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':accept},signal:AbortSignal.timeout(18000)});
+  const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':accept},signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   return response;
 }
+async function fetchGdacsTropicalEvents(fromDate,toDate){
+  const errors=[];
+  const apiUrl=new URL(TROPICAL_SOURCES.gdacs);
+  apiUrl.search=new URLSearchParams({eventlist:'TC',fromdate:fromDate,todate:toDate}).toString();
+  try{
+    const response=await fetchTropicalSource(apiUrl.toString(),'application/geo+json,application/json');
+    const payload=await response.json();
+    const events=normalizeGdacs(payload);
+    if(events.length)return {available:true,events,provider:'GDACS API GeoJSON',url:apiUrl.toString(),errors};
+    errors.push('GDACS API returned a valid response but no mappable cyclone geometry.');
+  }catch(error){errors.push(`GDACS API: ${error.message}`);}
+  let emptyFeed=null;
+  for(const feed of [TROPICAL_SOURCES.gdacsRss7d,TROPICAL_SOURCES.gdacsRss3m]){
+    try{
+      const response=await fetchTropicalSource(feed,'application/rss+xml,application/xml,text/xml');
+      const xml=await response.text(),events=parseGdacsRss(xml);
+      if(events.length)return {available:true,events,provider:feed.includes('7d')?'GDACS RSS (7 days)':'GDACS RSS (3 months)',url:feed,errors};
+      emptyFeed={available:true,events:[],provider:feed.includes('7d')?'GDACS RSS (7 days)':'GDACS RSS (3 months)',url:feed,errors};
+    }catch(error){errors.push(`${feed}: ${error.message}`);}
+  }
+  if(emptyFeed)return emptyFeed;
+  return {available:false,events:[],provider:null,url:apiUrl.toString(),errors};
+}
 app.get('/api/tropical-intelligence',async(_req,res)=>{
   const now=Date.now();
-  if(tropicalIntelCache.data&&now-tropicalIntelCache.time<20*60*1000)
+  if(tropicalIntelCache.data&&now-tropicalIntelCache.time<6*60*1000)
     return res.json({...tropicalIntelCache.data,cached:true});
   if(tropicalIntelInFlight)return tropicalIntelInFlight.then(data=>res.json(data)).catch(error=>res.status(503).json({ok:false,error:error.message}));
   tropicalIntelInFlight=(async()=>{
-    const today=new Date(),from=new Date(today.getTime()-14*86400000);
+    const today=new Date(),from=new Date(today.getTime()-90*86400000);
     const dateOnly=d=>d.toISOString().slice(0,10);
-    const gdacsUrl=new URL(TROPICAL_SOURCES.gdacs);
-    gdacsUrl.search=new URLSearchParams({eventlist:'TC',fromdate:dateOnly(from),todate:dateOnly(today)}).toString();
     const [threatResult,bulletinResults,gdacsResult]=await Promise.allSettled([
       (async()=>{
         const response=await fetchTropicalSource(TROPICAL_SOURCES.pagasaThreat);
         const html=await response.text();
-        return parsePagasaThreatPage(html,TROPICAL_SOURCES.pagasaThreat,extractPageText);
+        const parsed=parsePagasaThreatPage(html,TROPICAL_SOURCES.pagasaThreat,extractPageText);
+        if(parsed.pdfUrl){
+          try{
+            const pdfResponse=await fetchTropicalSource(parsed.pdfUrl,'application/pdf');
+            const bytes=Buffer.from(await pdfResponse.arrayBuffer());
+            if(bytes.length>0&&bytes.length<12*1024*1024){
+              const tempPath=path.join('/tmp',`pagasa-tc-threat-${process.pid}.pdf`);
+              fsSync.writeFileSync(tempPath,bytes);
+              try{
+                const {stdout}=await execFileAsync(PYTHON_BIN,[path.join(__dirname,'scripts/extract_pdf_text.py'),tempPath],{timeout:20000,maxBuffer:1024*1024});
+                parsed.pdfText=stdout.slice(0,12000);
+                parsed.pdfForecast=parseThreatForecastText(stdout);
+                parsed.pdfAvailable=Boolean(stdout.trim());
+              }finally{try{fsSync.unlinkSync(tempPath);}catch{}}
+            }else parsed.pdfError='PAGASA PDF exceeded the 12 MB safety limit or was empty.';
+          }catch(error){parsed.pdfError=`PAGASA PDF text extraction: ${error.message}`;}
+        }
+        const sourceText=parsed.pdfText||parsed.sourceText||'';
+        const forecast=parseThreatForecastText(sourceText);
+        return {...parsed,...(parsed.pdfForecast||{}),forecastPeriod:parsed.forecastPeriod||forecast.forecastPeriod,
+          issuedDate:forecast.issuedDate||parsed.issuedDate,initialization:forecast.initialization||parsed.initialization,
+          overallThreat:forecast.overallThreat||parsed.overallThreat,
+          summaryLines:forecast.summaryLines?.length?forecast.summaryLines:parsed.summaryLines,
+          pdfUrl:parsed.pdfUrl||null};
       })(),
       Promise.allSettled(PAGE_SOURCES.map(async source=>{
         const response=await fetchTropicalSource(source.url);
         const html=await response.text();
-        return {...source,text:extractPageText(html)};
+        return {...source,text:extractPageText(html,30000),sourceUrl:response.url||source.url};
       })),
-      (async()=>{
-        const response=await fetchTropicalSource(gdacsUrl.toString(),'application/geo+json,application/json');
-        return await response.json();
-      })()
+      fetchGdacsTropicalEvents(dateOnly(from),dateOnly(today))
     ]);
     const threat=threatResult.status==='fulfilled'?threatResult.value:{available:false,pageUrl:TROPICAL_SOURCES.pagasaThreat,error:String(threatResult.reason?.message||threatResult.reason)};
     const bulletinSettled=bulletinResults.status==='fulfilled'?bulletinResults.value:[];
@@ -550,37 +593,32 @@ app.get('/api/tropical-intelligence',async(_req,res)=>{
     const bulletinText=bulletins.map(x=>x.text||'').join('\n');
     const lpaLines=relevantLines(bulletinText).filter(line=>/low pressure|\bLPA\b/i.test(line));
     const cycloneLines=relevantLines(bulletinText).filter(line=>/tropical depression|tropical storm|typhoon|severe tropical/i.test(line));
-    const gdacsEvents=gdacsResult.status==='fulfilled'?normalizeGdacs(gdacsResult.value):[];
-    const gdacsError=gdacsResult.status==='rejected'?String(gdacsResult.reason?.message||gdacsResult.reason):null;
+    const gdacs=gdacsResult.status==='fulfilled'?gdacsResult.value:{available:false,events:[],provider:null,url:null,errors:[String(gdacsResult.reason?.message||gdacsResult.reason)]};
     const data={
-      ok:Boolean(threat.available||bulletins.some(x=>x.text)||gdacsResult.status==='fulfilled'),
-      checkedAt:new Date().toISOString(),
+      ok:Boolean(threat.available||bulletins.some(x=>x.text)||gdacs.available),checkedAt:new Date().toISOString(),
       lpa:{status:lpaLines.length?'mentioned_in_official_bulletin':'no_lpa_mention_found_in_retrieved_bulletins',lines:lpaLines,
-        interpretation:lpaLines.length?'PAGASA bulletin text contains an LPA reference. Open the official bulletin to confirm its current status.':'No LPA reference was found in the retrieved bulletin text. This is not proof that no disturbance exists.'},
+        bulletinSources:bulletins.filter(x=>x.text).map(x=>({title:x.title,url:x.url})),
+        interpretation:lpaLines.length?'PAGASA bulletin text contains an LPA reference. Open the official bulletin to confirm its current status.':'No LPA reference was found in the retrieved official bulletin/advisory text. This is not proof that no disturbance exists.'},
       formationOutlook:{...threat,authority:'PAGASA',horizon:'Up to 2 weeks',basis:'PAGASA TC Threat Potential Forecast, based on NCEP-GEFS guidance and the CWB TC-tracking algorithm.'},
       officialCycloneBulletins:{available:bulletins.some(x=>x.text),lines:cycloneLines,bulletins},
-      observedOrReportedTracks:{provider:'GDACS',available:gdacsResult.status==='fulfilled',events:gdacsEvents,error:gdacsError,
-        note:'GDACS event geometry is reported event/track geometry where supplied; it is not a new forecast track.'},
-      modelGuidance:{availableModels:['ECMWF IFS','NOAA GFS','DWD ICON'],note:'Existing direct-GRIB adapters currently sample forecast fields at requested points. They are not yet a basin-wide vorticity/closed-circulation tracker, so this release does not invent model-detected LPA centers or track coordinates.'},
+      observedOrReportedTracks:{provider:gdacs.provider||'GDACS',available:gdacs.available,events:gdacs.events||[],sourceUrl:gdacs.url,error:gdacs.errors?.join(' | ')||null,
+        note:'GDACS geometry is reported event geometry where supplied; it is not automatically a forecast track.'},
+      modelGuidance:{availableModels:['ECMWF IFS','NOAA GFS','DWD ICON'],note:'Existing direct-GRIB adapters sample requested points. This release does not mislabel point samples as basin-wide circulation detection.'},
       sources:[
         {name:'PAGASA TC Threat Potential Forecast',url:TROPICAL_SOURCES.pagasaThreat,status:threat.available?'available':'unavailable'},
-        {name:'PAGASA Tropical Cyclone Bulletins',url:'https://bagong.pagasa.dost.gov.ph/tropical-cyclone-bulletin-iframe',status:bulletins.some(x=>x.text)?'available':'unavailable'},
-        {name:'GDACS tropical cyclone events',url:gdacsUrl.toString(),status:gdacsResult.status==='fulfilled'?'available':'unavailable'},
-        {name:'ECMWF Open Data (includes AIFS TC trajectory product)',url:TROPICAL_SOURCES.ecmwfOpenData,status:'documentation'},
+        {name:'PAGASA Tropical Cyclone Bulletins and Advisory',url:'https://www.pagasa.dost.gov.ph/tropical-cyclone-advisory-iframe',status:bulletins.some(x=>x.text)?'available':'unavailable'},
+        {name:'GDACS tropical cyclone events',url:gdacs.url||TROPICAL_SOURCES.gdacs,status:gdacs.available?`available · ${gdacs.provider}`:'unavailable'},
+        {name:'ECMWF Open Data tropical cyclone trajectories',url:TROPICAL_SOURCES.ecmwfOpenData,status:'documentation'},
         {name:'NOAA NOMADS GFS/GEFS',url:TROPICAL_SOURCES.noaaNomads,status:'documentation'},
         {name:'NOAA IBTrACS historical/provisional tracks',url:TROPICAL_SOURCES.ibtracs,status:'historical_reference'}
       ],
-      limitations:['PAGASA bulletins and the TC Threat Potential Forecast remain the authoritative Philippine guidance.','GDACS tracks are reported event geometry, not necessarily a forecast track.','A basin-wide model low-center/vorticity tracker is not claimed by this release because current point-sampling adapters do not provide the full spatial fields needed to validate one.']
+      limitations:['PAGASA bulletins and TC Threat Potential Forecast remain the authoritative Philippine guidance.','GDACS RSS/API geometry is reported event data, not necessarily a forecast track.','Basin-wide low-center/vorticity detection requires gridded model fields and is not claimed by the current point-sampled adapters.']
     };
     return data;
   })();
-  try{
-    const data=await tropicalIntelInFlight;
-    tropicalIntelCache={time:Date.now(),data};
-    res.json(data);
-  }catch(error){
-    res.status(503).json({ok:false,error:'Tropical disturbance intelligence sources are temporarily unavailable.',detail:error.message});
-  }finally{tropicalIntelInFlight=null;}
+  try{const data=await tropicalIntelInFlight;tropicalIntelCache={time:Date.now(),data};res.json(data);}
+  catch(error){res.status(503).json({ok:false,error:'Tropical disturbance intelligence sources are temporarily unavailable.',detail:error.message});}
+  finally{tropicalIntelInFlight=null;}
 });
 
 app.get('/api/weather',async(req,res)=>{

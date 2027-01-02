@@ -467,18 +467,19 @@ function initTropicalMap(){
 function renderTropicalIntel(data){
   const status=$('tropicalIntelStatus');
   const lpa=data?.lpa||{},threat=data?.formationOutlook||{},tracks=data?.observedOrReportedTracks||{};
-  if(status)status.textContent=`Checked ${data?.checkedAt?new Date(data.checkedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}):'time unavailable'} PHT · PAGASA ${threat.available?'available':'unavailable'} · GDACS ${tracks.available?'available':'unavailable'}${data?.cached?' · cached':''}`;
-  $('lpaStatusTitle').textContent=lpa.status==='mentioned_in_official_bulletin'?'LPA reference found in PAGASA bulletin':'No LPA mention found in retrieved bulletin text';
+  if(status)status.textContent=`Checked ${data?.checkedAt?new Date(data.checkedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}):'time unavailable'} PHT · PAGASA ${threat.available?'available':'unavailable'} · GDACS ${tracks.available?'available':'unavailable'}${data?.cached?' · cached':''}${tracks.error?` · GDACS detail: ${String(tracks.error).slice(0,180)}`:''}`;
+  $('lpaStatusTitle').textContent=lpa.status==='mentioned_in_official_bulletin'?'LPA reference found in PAGASA bulletin/advisory':'No LPA mention found in retrieved official bulletin/advisory text';
   $('lpaStatusText').textContent=lpa.interpretation||'Official LPA status is unavailable.';
   $('lpaBulletinLines').innerHTML=(lpa.lines||[]).map(x=>`<p>${escapeHtml(x)}</p>`).join('')||'<p class="muted">No LPA-specific line was extracted. Open the official bulletin to verify current status.</p>';
   $('tcThreatTitle').textContent=threat.available?'PAGASA formation guidance retrieved':'PAGASA formation guidance unavailable';
   $('tcThreatPeriod').textContent=threat.forecastPeriod?`Forecast period: ${threat.forecastPeriod}`:'Forecast period not extracted from the source page.';
-  $('tcThreatBasis').textContent=threat.basis||'PAGASA official guidance.';
+  const threatSummary=(threat.summaryLines||[]).slice(0,8).join(' · ');
+  $('tcThreatBasis').textContent=[threat.overallThreat?`Overall outlook: ${threat.overallThreat}`:null,threat.issuedDate?`Issued: ${threat.issuedDate}`:null,threatSummary||null,threat.pdfError||null,threat.basis||'PAGASA official guidance.'].filter(Boolean).join(' | ');
   $('tcThreatPdf').href=threat.pdfUrl||threat.pageUrl||'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast';
   $('tcThreatPdf').textContent=threat.pdfUrl?'Open latest PAGASA forecast PDF ↗':'Open PAGASA forecast page ↗';
   const events=tracks.events||[];
   $('tropicalTrackCount').textContent=`${events.length} reported tracks/events`;
-  $('tropicalTrackList').innerHTML=events.map(e=>`<article class="tropical-track-card"><div><b>${escapeHtml(e.name)}</b><span class="chart-tag">${escapeHtml(e.alertLevel||'status unknown')}</span></div><small>${escapeHtml(e.country||'Location not specified')} · ${e.track?.length||0} mapped point(s)</small>${e.fromDate?`<small>From ${escapeHtml(e.fromDate)}</small>`:''}${e.url?`<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">Event details ↗</a>`:''}</article>`).join('')||'<p class="muted">No GDACS tropical cyclone event geometry was returned for the recent search window. This does not establish that no LPA or developing disturbance exists.</p>';
+  $('tropicalTrackList').innerHTML=events.map(e=>`<article class="tropical-track-card"><div><b>${escapeHtml(e.name)}</b><span class="chart-tag">${escapeHtml(e.alertLevel||'status unknown')}</span></div><small>${escapeHtml(e.country||'Location not specified')} · ${e.track?.length||0} mapped point(s)</small>${e.fromDate?`<small>From ${escapeHtml(e.fromDate)}</small>`:''}${e.publishedAt?`<small>Published ${escapeHtml(e.publishedAt)}</small>`:''}${e.url?`<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">Event details ↗</a>`:''}</article>`).join('')||'<p class="muted">No recent GDACS tropical cyclone events were returned. This does not establish that no LPA or developing disturbance exists.</p>';
   if(state.tropicalMap&&state.tropicalTrackLayer){
     state.tropicalTrackLayer.clearLayers();
     const bounds=[];
@@ -486,10 +487,11 @@ function renderTropicalIntel(data){
       const coords=(e.track||[]).map(c=>[Number(c[1]),Number(c[0])]).filter(c=>Number.isFinite(c[0])&&Number.isFinite(c[1]));
       if(!coords.length)return;
       const color=e.alertLevel==='red'?'#e34e5d':e.alertLevel==='orange'?'#f39b43':'#45b9d4';
-      if(coords.length>1)L.polyline(coords,{color,weight:3,opacity:.9,dashArray:'7 5'}).addTo(state.tropicalTrackLayer);
+      if(e.geometryRole==='area'&&coords.length>2)L.polygon(coords,{color,weight:2,opacity:.85,fillColor:color,fillOpacity:.12}).addTo(state.tropicalTrackLayer);
+      else if(coords.length>1)L.polyline(coords,{color,weight:3,opacity:.9,dashArray:'7 5'}).addTo(state.tropicalTrackLayer);
       const last=coords[coords.length-1];
       L.circleMarker(last,{radius:7,color:'#fff',weight:2,fillColor:color,fillOpacity:.95})
-        .bindPopup(`<b>${escapeHtml(e.name)}</b><br>GDACS reported event geometry<br>Alert level: ${escapeHtml(e.alertLevel)}<br><small>Not necessarily a forecast track.</small>`).addTo(state.tropicalTrackLayer);
+        .bindPopup(`<b>${escapeHtml(e.name)}</b><br>GDACS reported ${e.geometryRole==='area'?'event area':'event geometry'}<br>Alert level: ${escapeHtml(e.alertLevel)}<br><small>Not necessarily a forecast track.</small>`).addTo(state.tropicalTrackLayer);
       bounds.push(...coords);
     });
     if(bounds.length)state.tropicalMap.fitBounds(bounds,{padding:[25,25],maxZoom:6});

@@ -1,4 +1,16 @@
-# CYXHUNTER WEATHER ALERT PH — v1.6.4
+# CYXHUNTER WEATHER ALERT PH — v1.6.5
+
+## v1.6.5 – PAGASA & GDACS Tropical Feed Reliability
+
+- Fixed PAGASA TC Threat Potential page extraction by removing the 5,000-character truncation failure; parse full page text and forecast validity dates.
+- Extracted the current PAGASA forecast PDF and added PDF text extraction through pypdf in the Docker Python environment.
+- Added extraction of issue date, initialization, week-1/week-2 outlook statements and overall threat wording when present in the official PDF.
+- Expanded official PAGASA bulletin/advisory retrieval and raised extraction limits to prevent navigation markup from hiding bulletin content.
+- Corrected GDACS API path casing and added documented GDACS cyclone RSS fallbacks for 7-day and 3-month feeds.
+- Added GeoRSS point, line and polygon parsing; distinguish reported event areas from tracks.
+- Added explicit GDACS provider/error diagnostics and improved event geometry rendering.
+- Added a six-minute tropical feed cache aligned with the GDACS feed refresh cadence.
+- Preserved free-data-only architecture and existing rainfall, NCR, ENSO and weather model features.
 
 ## v1.6.4 – Tropical Disturbance & Typhoon Intelligence
 

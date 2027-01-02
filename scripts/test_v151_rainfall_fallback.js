@@ -2,7 +2,7 @@ const fs=require('fs');
 const assert=require('assert');
 const pkg=require('../package.json');
 const server=fs.readFileSync('server.js','utf8');
-assert.strictEqual(pkg.version,'1.6.4');
+assert.strictEqual(pkg.version,'1.6.5');
 assert(server.includes('async function fetchMetNorwayRainfallFallback()'));
 assert(server.includes('Array.from({length:3},()=>worker())'));
 assert(server.includes('rainfallRankingSnapshot'));
