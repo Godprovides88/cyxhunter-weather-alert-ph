@@ -14,6 +14,7 @@ const VENV_PYTHON = '/opt/venv/bin/python';
 const PYTHON_BIN = fsSync.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.env.PYTHON_BIN || '/usr/bin/python3');
 const { parseRoni, parseMeiV2, parseOni, classifyRoni } = require('./lib/enso');
 const { PAGE_SOURCES, extractPageText } = require('./lib/pagasa');
+const { normalizeGdacs, parsePagasaThreatPage, relevantLines } = require('./lib/tropical');
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -396,6 +397,12 @@ function buildRainfallRows(locations){
     return {...place,rain24,rain48,rain72,rain7,daily:days.slice(0,7).map(v=>Number.isFinite(Number(v))?Number(v):null),forecastDays:days.length};
   }).filter(Boolean);
 }
+function buildRainfallRowForPlace(place,raw,provider){
+  const days=raw?.daily?.precipitation_sum||[];
+  const rain24=sumRain(days,1),rain48=sumRain(days,2),rain72=sumRain(days,3),rain7=sumRain(days,7);
+  if(rain24===null&&rain48===null&&rain72===null&&rain7===null)return null;
+  return {...place,rain24,rain48,rain72,rain7,daily:days.slice(0,7).map(v=>Number.isFinite(Number(v))?Number(v):null),forecastDays:days.length,pointProvider:provider||raw?._meta?.provider||'Open-Meteo'};
+}
 async function fetchMetNorwayRainfallFallback(){
   const results=new Array(PH_RAINFALL_LOCATIONS.length);
   let next=0;
@@ -435,6 +442,29 @@ app.get('/api/rainfall-ranking',async(_req,res)=>{
     if(!rows||rows.length<6){
       const fallback=await fetchMetNorwayRainfallFallback();
       rows=fallback.rows;source=fallback.source;
+    } else if(rows.length<PH_RAINFALL_LOCATIONS.length) {
+      // Retry only missing points, bounded to three concurrent requests.
+      // This helps transient grid/coordinate omissions without re-fetching the full national batch.
+      const found=new Set(rows.map(x=>x.name));
+      const missing=PH_RAINFALL_LOCATIONS.filter(x=>!found.has(x.name));
+      let cursor=0;
+      async function retryWorker(){
+        while(cursor<missing.length){
+          const place=missing[cursor++];
+          try{
+            const q=new URLSearchParams({latitude:String(place.lat),longitude:String(place.lon),timezone:'Asia/Manila',forecast_days:'7',daily:'precipitation_sum'});
+            const raw=await cachedFetch(`rainfall-retry:${place.name}`,`https://api.open-meteo.com/v1/forecast?${q}`,'rainfall');
+            const recovered=buildRainfallRowForPlace(place,raw,'Open-Meteo targeted retry');
+            if(recovered){rows.push(recovered);continue;}
+          }catch(error){console.warn(`[rainfall-ranking] targeted Open-Meteo retry failed for ${place.name}: ${error.message}`);}
+          try{
+            const raw=await fetchMetNorway(place.lat,place.lon);
+            const recovered=buildRainfallRowForPlace(place,raw,'MET Norway targeted retry');
+            if(recovered)rows.push(recovered);
+          }catch(error){console.warn(`[rainfall-ranking] targeted MET Norway retry failed for ${place.name}: ${error.message}`);}
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(3,missing.length)},()=>retryWorker()));
     }
     if(!rows.length)throw new Error('No valid rainfall forecast values were returned by available providers.');
     rows.sort((a,b)=>(b.rain72??-1)-(a.rain72??-1));
@@ -472,6 +502,85 @@ app.get('/api/typhoon-monitor',async(_req,res)=>{
   const data={ok:available.length>0,authority:'PAGASA',checkedAt:new Date().toISOString(),bulletins,notice:available.length?'Official PAGASA bulletin page text retrieved. Review the linked bulletin for current cyclone details.':'PAGASA bulletin pages could not be retrieved. Check PAGASA directly for current warnings.'};
   if(available.length){pagasaBulletinCache={time:now,data};}
   res.status(available.length?200:503).json(data);
+});
+
+
+let tropicalIntelCache={time:0,data:null},tropicalIntelInFlight=null;
+const TROPICAL_SOURCES={
+  pagasaThreat:'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast',
+  gdacs:'https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH',
+  ecmwfOpenData:'https://www.ecmwf.int/en/forecasts/datasets/open-data',
+  noaaNomads:'https://nomads.ncep.noaa.gov/',
+  ibtracs:'https://www.ncei.noaa.gov/products/international-best-track-archive'
+};
+async function fetchTropicalSource(url,accept='text/html'){
+  const response=await fetch(url,{headers:{'User-Agent':USER_AGENT,'Accept':accept},signal:AbortSignal.timeout(18000)});
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+app.get('/api/tropical-intelligence',async(_req,res)=>{
+  const now=Date.now();
+  if(tropicalIntelCache.data&&now-tropicalIntelCache.time<20*60*1000)
+    return res.json({...tropicalIntelCache.data,cached:true});
+  if(tropicalIntelInFlight)return tropicalIntelInFlight.then(data=>res.json(data)).catch(error=>res.status(503).json({ok:false,error:error.message}));
+  tropicalIntelInFlight=(async()=>{
+    const today=new Date(),from=new Date(today.getTime()-14*86400000);
+    const dateOnly=d=>d.toISOString().slice(0,10);
+    const gdacsUrl=new URL(TROPICAL_SOURCES.gdacs);
+    gdacsUrl.search=new URLSearchParams({eventlist:'TC',fromdate:dateOnly(from),todate:dateOnly(today)}).toString();
+    const [threatResult,bulletinResults,gdacsResult]=await Promise.allSettled([
+      (async()=>{
+        const response=await fetchTropicalSource(TROPICAL_SOURCES.pagasaThreat);
+        const html=await response.text();
+        return parsePagasaThreatPage(html,TROPICAL_SOURCES.pagasaThreat,extractPageText);
+      })(),
+      Promise.allSettled(PAGE_SOURCES.map(async source=>{
+        const response=await fetchTropicalSource(source.url);
+        const html=await response.text();
+        return {...source,text:extractPageText(html)};
+      })),
+      (async()=>{
+        const response=await fetchTropicalSource(gdacsUrl.toString(),'application/geo+json,application/json');
+        return await response.json();
+      })()
+    ]);
+    const threat=threatResult.status==='fulfilled'?threatResult.value:{available:false,pageUrl:TROPICAL_SOURCES.pagasaThreat,error:String(threatResult.reason?.message||threatResult.reason)};
+    const bulletinSettled=bulletinResults.status==='fulfilled'?bulletinResults.value:[];
+    const bulletins=bulletinSettled.map((r,i)=>r.status==='fulfilled'?r.value:{...PAGE_SOURCES[i],text:'',error:String(r.reason?.message||r.reason)});
+    const bulletinText=bulletins.map(x=>x.text||'').join('\n');
+    const lpaLines=relevantLines(bulletinText).filter(line=>/low pressure|\bLPA\b/i.test(line));
+    const cycloneLines=relevantLines(bulletinText).filter(line=>/tropical depression|tropical storm|typhoon|severe tropical/i.test(line));
+    const gdacsEvents=gdacsResult.status==='fulfilled'?normalizeGdacs(gdacsResult.value):[];
+    const gdacsError=gdacsResult.status==='rejected'?String(gdacsResult.reason?.message||gdacsResult.reason):null;
+    const data={
+      ok:Boolean(threat.available||bulletins.some(x=>x.text)||gdacsResult.status==='fulfilled'),
+      checkedAt:new Date().toISOString(),
+      lpa:{status:lpaLines.length?'mentioned_in_official_bulletin':'no_lpa_mention_found_in_retrieved_bulletins',lines:lpaLines,
+        interpretation:lpaLines.length?'PAGASA bulletin text contains an LPA reference. Open the official bulletin to confirm its current status.':'No LPA reference was found in the retrieved bulletin text. This is not proof that no disturbance exists.'},
+      formationOutlook:{...threat,authority:'PAGASA',horizon:'Up to 2 weeks',basis:'PAGASA TC Threat Potential Forecast, based on NCEP-GEFS guidance and the CWB TC-tracking algorithm.'},
+      officialCycloneBulletins:{available:bulletins.some(x=>x.text),lines:cycloneLines,bulletins},
+      observedOrReportedTracks:{provider:'GDACS',available:gdacsResult.status==='fulfilled',events:gdacsEvents,error:gdacsError,
+        note:'GDACS event geometry is reported event/track geometry where supplied; it is not a new forecast track.'},
+      modelGuidance:{availableModels:['ECMWF IFS','NOAA GFS','DWD ICON'],note:'Existing direct-GRIB adapters currently sample forecast fields at requested points. They are not yet a basin-wide vorticity/closed-circulation tracker, so this release does not invent model-detected LPA centers or track coordinates.'},
+      sources:[
+        {name:'PAGASA TC Threat Potential Forecast',url:TROPICAL_SOURCES.pagasaThreat,status:threat.available?'available':'unavailable'},
+        {name:'PAGASA Tropical Cyclone Bulletins',url:'https://bagong.pagasa.dost.gov.ph/tropical-cyclone-bulletin-iframe',status:bulletins.some(x=>x.text)?'available':'unavailable'},
+        {name:'GDACS tropical cyclone events',url:gdacsUrl.toString(),status:gdacsResult.status==='fulfilled'?'available':'unavailable'},
+        {name:'ECMWF Open Data (includes AIFS TC trajectory product)',url:TROPICAL_SOURCES.ecmwfOpenData,status:'documentation'},
+        {name:'NOAA NOMADS GFS/GEFS',url:TROPICAL_SOURCES.noaaNomads,status:'documentation'},
+        {name:'NOAA IBTrACS historical/provisional tracks',url:TROPICAL_SOURCES.ibtracs,status:'historical_reference'}
+      ],
+      limitations:['PAGASA bulletins and the TC Threat Potential Forecast remain the authoritative Philippine guidance.','GDACS tracks are reported event geometry, not necessarily a forecast track.','A basin-wide model low-center/vorticity tracker is not claimed by this release because current point-sampling adapters do not provide the full spatial fields needed to validate one.']
+    };
+    return data;
+  })();
+  try{
+    const data=await tropicalIntelInFlight;
+    tropicalIntelCache={time:Date.now(),data};
+    res.json(data);
+  }catch(error){
+    res.status(503).json({ok:false,error:'Tropical disturbance intelligence sources are temporarily unavailable.',detail:error.message});
+  }finally{tropicalIntelInFlight=null;}
 });
 
 app.get('/api/weather',async(req,res)=>{

@@ -1,4 +1,15 @@
-# CYXHUNTER WEATHER ALERT PH — v1.6.3
+# CYXHUNTER WEATHER ALERT PH — v1.6.4
+
+## v1.6.4 – Tropical Disturbance & Typhoon Intelligence
+
+- Added official PAGASA TC Threat Potential Forecast page/PDF discovery and forecast-period extraction.
+- Added official PAGASA bulletin LPA and cyclone keyword screening with cautious status wording.
+- Added GDACS free tropical-cyclone event API integration and normalized available event geometry for mapping.
+- Added tropical disturbance map and reported-event track cards with source attribution.
+- Added source availability diagnostics for PAGASA, GDACS, NOAA NOMADS, ECMWF Open Data and IBTrACS.
+- Added targeted per-location Open-Meteo then MET Norway retry for missing rainfall points, bounded to three concurrent requests.
+- Added explicit limitations: reported track geometry is not a forecast track; point-sampled model adapters are not a basin-wide low-pressure/vorticity tracker.
+- Preserved existing free-data architecture, national/NCR rainfall monitoring, ENSO and model consensus features.
 
 ## v1.6.3 – Advanced NCR Weather Map
 

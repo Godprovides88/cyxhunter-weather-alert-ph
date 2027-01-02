@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#071426"><meta name="description" content="Cyxhunter Weather Alert PH — Philippine weather, rainfall accumulation and climate monitoring.">
-  <title>CYXHUNTER WEATHER ALERT PH v1.6.3</title>
+  <title>CYXHUNTER WEATHER ALERT PH v1.6.4</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -78,12 +78,22 @@
     </section>
     <section class="section" id="impacts"><div class="section-head"><div><div class="eyebrow">PREPAREDNESS INTELLIGENCE</div><h2>Climate impact watch</h2></div></div><div class="impact-grid"><article class="panel impact-tile"><span class="mini-icon orange">♨</span><h3>Heat exposure</h3><p>Use forecast apparent temperature as an indicator only. Check official PAGASA heat-index bulletins for public warnings.</p><a href="https://www.pagasa.dost.gov.ph/climate/climate-monitoring" target="_blank" rel="noopener">PAGASA climate monitoring ↗</a></article><article class="panel impact-tile"><span class="mini-icon blue">☷</span><h3>Rainfall deficit</h3><p>Compare observed rainfall against local climatological normals before identifying a drought or dry spell.</p><a href="https://www.pagasa.dost.gov.ph/climate/climate-monitoring" target="_blank" rel="noopener">Climate monitoring ↗</a></article><article class="panel impact-tile"><span class="mini-icon green">♧</span><h3>Agriculture & water</h3><p>Persistent rainfall deficits may affect crops, irrigation and water supply. Consult local agencies before operational decisions.</p><a href="https://www.da.gov.ph/" target="_blank" rel="noopener">Department of Agriculture ↗</a></article></div></section>
     <section class="section" id="typhoon-center">
-      <div class="section-head"><div><div class="eyebrow">OFFICIAL CYCLONE INFORMATION</div><h2>Philippine typhoon intelligence</h2><p class="section-sub">PAGASA bulletin monitor. Official bulletins remain the authority for cyclone positions, wind signals and warnings.</p></div><button class="btn btn-outline" id="refreshTyphoonBtn">↻ Refresh bulletin</button></div>
+      <div class="section-head"><div><div class="eyebrow">OFFICIAL CYCLONE INFORMATION</div><h2>Philippine typhoon intelligence</h2><p class="section-sub">PAGASA bulletins, two-week formation guidance and international reported cyclone tracks. Official PAGASA bulletins remain authoritative.</p></div><button class="btn btn-outline" id="refreshTyphoonBtn">↻ Refresh bulletin</button></div>
       <article class="panel typhoon-panel">
         <div class="typhoon-status-row"><span class="pill" id="typhoonStatus">Checking PAGASA bulletins…</span><small class="muted" id="typhoonCheckedAt">Waiting for source check</small></div>
         <p id="typhoonNotice" class="typhoon-notice">Retrieving public PAGASA tropical cyclone bulletin pages.</p>
         <div id="typhoonBulletins" class="typhoon-bulletins"><div class="skeleton"></div></div>
-        <p class="small-note">This section monitors published PAGASA bulletin text. It does not independently calculate a cyclone track, landfall probability or wind signal. Follow the latest PAGASA bulletin and local authorities.</p>
+        <div class="tropical-intel-head"><div><div class="eyebrow">LPA & TROPICAL CYCLONE FORMATION WATCH</div><h3>Tropical disturbance intelligence</h3><p class="section-sub">Official formation guidance, bulletin screening and reported cyclone tracks.</p></div><button class="btn btn-outline" id="refreshTropicalIntelBtn">↻ Refresh tropical data</button></div>
+        <div id="tropicalIntelStatus" class="tropical-source-status">Loading PAGASA, GDACS and model-source status…</div>
+        <div class="tropical-intel-grid">
+          <article class="tropical-info-card"><div class="eyebrow">OFFICIAL LPA BULLETIN SCREENING</div><h3 id="lpaStatusTitle">Checking official bulletins…</h3><p id="lpaStatusText">Waiting for PAGASA bulletin data.</p><div id="lpaBulletinLines" class="tropical-lines"></div></article>
+          <article class="tropical-info-card"><div class="eyebrow">PAGASA FORMATION OUTLOOK</div><h3 id="tcThreatTitle">Two-week tropical cyclone outlook</h3><p id="tcThreatPeriod">Waiting for the latest PAGASA threat-potential forecast.</p><p id="tcThreatBasis" class="muted"></p><a id="tcThreatPdf" class="btn btn-outline" href="https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast" target="_blank" rel="noopener">Open PAGASA TC Threat Potential Forecast ↗</a></article>
+        </div>
+        <div class="tropical-track-head"><div><div class="eyebrow">OBSERVED / REPORTED EVENT TRACKS</div><h3>Active and recent tropical cyclone tracks</h3></div><span id="tropicalTrackCount" class="chart-tag">0 tracks</span></div>
+        <div id="tropicalTrackList" class="tropical-track-list"><div class="skeleton"></div></div>
+        <div id="tropicalTrackMap" class="tropical-track-map" role="application" aria-label="Reported tropical cyclone event tracks map"></div>
+        <div class="tropical-sources" id="tropicalSourceList"></div>
+        <p class="small-note">Forecast formation guidance is not a confirmed LPA or cyclone. GDACS geometry is reported event/track data and may not be a forecast track. Existing point-sampled model adapters are not a basin-wide low-pressure/vorticity tracker. PAGASA remains the authority for official cyclone status, forecast tracks and warnings.</p>
       </article>
     </section>
     <section class="section" id="provincial-rainfall">

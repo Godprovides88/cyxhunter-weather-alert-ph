@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, ncrMap:null, ncrRainLayer:null, charts:{}, rainRankLayer:null, loadGeneration:0 };
+const state = { lat:14.5995, lon:120.9842, place:'Metro Manila, Philippines', weather:null, rainDays:7, map:null, marker:null, ncrMap:null, ncrRainLayer:null, tropicalMap:null, tropicalTrackLayer:null, charts:{}, rainRankLayer:null, loadGeneration:0 };
 
 // Keep every visible version label synchronized with the deployed server version.
 async function syncAppVersion(){
@@ -457,6 +457,53 @@ async function loadRainfallRanking(){
   catch(error){$('rainRankList').innerHTML=`<p class="muted">Rainfall ranking unavailable: ${escapeHtml(error.message)}</p>`;$('rainRankUpdated').textContent='Source unavailable';}
   finally{if(button){button.disabled=false;button.textContent='↻ Refresh ranking';}}
 }
+function initTropicalMap(){
+  const el=$('tropicalTrackMap');
+  if(!el||!window.L||state.tropicalMap)return;
+  state.tropicalMap=L.map(el,{scrollWheelZoom:false}).setView([15,135],4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:9,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.tropicalMap);
+  state.tropicalTrackLayer=L.layerGroup().addTo(state.tropicalMap);
+}
+function renderTropicalIntel(data){
+  const status=$('tropicalIntelStatus');
+  const lpa=data?.lpa||{},threat=data?.formationOutlook||{},tracks=data?.observedOrReportedTracks||{};
+  if(status)status.textContent=`Checked ${data?.checkedAt?new Date(data.checkedAt).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}):'time unavailable'} PHT · PAGASA ${threat.available?'available':'unavailable'} · GDACS ${tracks.available?'available':'unavailable'}${data?.cached?' · cached':''}`;
+  $('lpaStatusTitle').textContent=lpa.status==='mentioned_in_official_bulletin'?'LPA reference found in PAGASA bulletin':'No LPA mention found in retrieved bulletin text';
+  $('lpaStatusText').textContent=lpa.interpretation||'Official LPA status is unavailable.';
+  $('lpaBulletinLines').innerHTML=(lpa.lines||[]).map(x=>`<p>${escapeHtml(x)}</p>`).join('')||'<p class="muted">No LPA-specific line was extracted. Open the official bulletin to verify current status.</p>';
+  $('tcThreatTitle').textContent=threat.available?'PAGASA formation guidance retrieved':'PAGASA formation guidance unavailable';
+  $('tcThreatPeriod').textContent=threat.forecastPeriod?`Forecast period: ${threat.forecastPeriod}`:'Forecast period not extracted from the source page.';
+  $('tcThreatBasis').textContent=threat.basis||'PAGASA official guidance.';
+  $('tcThreatPdf').href=threat.pdfUrl||threat.pageUrl||'https://www.pagasa.dost.gov.ph/tropical-cyclone/tc-threat-potential-forecast';
+  $('tcThreatPdf').textContent=threat.pdfUrl?'Open latest PAGASA forecast PDF ↗':'Open PAGASA forecast page ↗';
+  const events=tracks.events||[];
+  $('tropicalTrackCount').textContent=`${events.length} reported tracks/events`;
+  $('tropicalTrackList').innerHTML=events.map(e=>`<article class="tropical-track-card"><div><b>${escapeHtml(e.name)}</b><span class="chart-tag">${escapeHtml(e.alertLevel||'status unknown')}</span></div><small>${escapeHtml(e.country||'Location not specified')} · ${e.track?.length||0} mapped point(s)</small>${e.fromDate?`<small>From ${escapeHtml(e.fromDate)}</small>`:''}${e.url?`<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener">Event details ↗</a>`:''}</article>`).join('')||'<p class="muted">No GDACS tropical cyclone event geometry was returned for the recent search window. This does not establish that no LPA or developing disturbance exists.</p>';
+  if(state.tropicalMap&&state.tropicalTrackLayer){
+    state.tropicalTrackLayer.clearLayers();
+    const bounds=[];
+    events.forEach(e=>{
+      const coords=(e.track||[]).map(c=>[Number(c[1]),Number(c[0])]).filter(c=>Number.isFinite(c[0])&&Number.isFinite(c[1]));
+      if(!coords.length)return;
+      const color=e.alertLevel==='red'?'#e34e5d':e.alertLevel==='orange'?'#f39b43':'#45b9d4';
+      if(coords.length>1)L.polyline(coords,{color,weight:3,opacity:.9,dashArray:'7 5'}).addTo(state.tropicalTrackLayer);
+      const last=coords[coords.length-1];
+      L.circleMarker(last,{radius:7,color:'#fff',weight:2,fillColor:color,fillOpacity:.95})
+        .bindPopup(`<b>${escapeHtml(e.name)}</b><br>GDACS reported event geometry<br>Alert level: ${escapeHtml(e.alertLevel)}<br><small>Not necessarily a forecast track.</small>`).addTo(state.tropicalTrackLayer);
+      bounds.push(...coords);
+    });
+    if(bounds.length)state.tropicalMap.fitBounds(bounds,{padding:[25,25],maxZoom:6});
+    else state.tropicalMap.setView([15,135],4);
+  }
+  $('tropicalSourceList').innerHTML=(data?.sources||[]).map(s=>`<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener"><b>${escapeHtml(s.name)}</b><small>${escapeHtml(s.status)}</small></a>`).join('');
+}
+async function loadTropicalIntel(){
+  const button=$('refreshTropicalIntelBtn');
+  if(button){button.disabled=true;button.textContent='↻ Checking…';}
+  try{renderTropicalIntel(await getJSON('/api/tropical-intelligence',{timeoutMs:45000}));}
+  catch(error){$('tropicalIntelStatus').textContent=`Tropical intelligence refresh failed: ${error.message}`;}
+  finally{if(button){button.disabled=false;button.textContent='↻ Refresh tropical data';}}
+}
 function renderTyphoonMonitor(data){
   $('typhoonStatus').textContent=data?.ok?'PAGASA bulletin pages retrieved':'PAGASA bulletin unavailable';
   $('typhoonStatus').className=`pill ${data?.ok?'live-pill':'warning-pill'}`;
@@ -470,10 +517,10 @@ async function loadTyphoonMonitor(){
   catch(error){renderTyphoonMonitor({ok:false,notice:`PAGASA bulletin retrieval failed: ${error.message}. Please open the official PAGASA pages directly.`,bulletins:[]});}
   finally{if(button){button.disabled=false;button.textContent='↻ Refresh bulletin';}}
 }
-async function loadSituationCenter(){await Promise.allSettled([loadRainfallRanking(),loadTyphoonMonitor()]);}
+async function loadSituationCenter(){await Promise.allSettled([loadRainfallRanking(),loadTyphoonMonitor(),loadTropicalIntel()]);}
 async function searchPlace(q){try{const d=await getJSON('/api/geocode?q='+encodeURIComponent(q));if(!d.results?.length)throw new Error('No matching place found.');const x=d.results[0];setPlace([x.name,x.admin1,x.country].filter(Boolean).join(', '),x.latitude,x.longitude);}catch(e){toast(e.message)}}
 function initMap(){state.map=L.map('weatherMap',{scrollWheelZoom:false}).setView([state.lat,state.lon],6);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(state.map);state.marker=L.marker([state.lat,state.lon]).addTo(state.map).bindPopup('Selected forecast location');state.map.on('click',e=>{setPlace(`${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`,e.latlng.lat,e.latlng.lng)});}
 $('searchForm').addEventListener('submit',e=>{e.preventDefault();const q=$('placeSearch').value.trim();if(q)searchPlace(q)});$('locateBtn').addEventListener('click',()=>{if(!navigator.geolocation)return toast('Location services are not supported by this browser.');navigator.geolocation.getCurrentPosition(p=>setPlace('Your current location',p.coords.latitude,p.coords.longitude),()=>toast('Location permission was not granted. You can search for a city instead.'),{enableHighAccuracy:false,timeout:10000})});$('refreshBtn').addEventListener('click',()=>{loadAll();loadSituationCenter();});$('generateShareBtn').addEventListener('click',()=>{if(!state.weather)return toast('Weather data is not ready yet.');renderShareGraphic();toast('Weather graphic generated.');});$('downloadWeatherBtn').addEventListener('click',downloadShareGraphic);$('shareWeatherBtn').addEventListener('click',shareWeatherGraphic);$('copyWeatherCaptionBtn').addEventListener('click',copyWeatherCaption);
-$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',loadTyphoonMonitor);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainPeriod').addEventListener('change',()=>{if(rainfallRankingData)renderRainfallRanking(rainfallRankingData);});$('rainMapPeriod').addEventListener('change',renderRainfallMapOverlay);$('ncrMapPeriod').addEventListener('change',renderNcrRainfallMap);$('downloadRainfallGraphicBtn').addEventListener('click',generateRainfallHotspotGraphic);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
+$('mobileNavBtn').addEventListener('click',()=>{const nav=$('sideNav'),open=nav.classList.toggle('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded',String(open));$('mobileNavBtn').textContent=open?'✕':'☰';});$('consensusRefresh').addEventListener('click',loadConsensus);$('refreshTyphoonBtn').addEventListener('click',()=>{loadTyphoonMonitor();loadTropicalIntel();});$('refreshTropicalIntelBtn').addEventListener('click',loadTropicalIntel);$('refreshRainRankBtn').addEventListener('click',loadRainfallRanking);$('rainPeriod').addEventListener('change',()=>{if(rainfallRankingData)renderRainfallRanking(rainfallRankingData);});$('rainMapPeriod').addEventListener('change',renderRainfallMapOverlay);$('ncrMapPeriod').addEventListener('change',renderNcrRainfallMap);$('downloadRainfallGraphicBtn').addEventListener('click',generateRainfallHotspotGraphic);$('rainRange').addEventListener('click',e=>{const b=e.target.closest('button[data-days]');if(!b)return;state.rainDays=Number(b.dataset.days);document.querySelectorAll('#rainRange button').forEach(x=>x.classList.toggle('selected',x===b));if(state.weather)renderRainChart(state.weather.daily.time,state.weather.daily.precipitation_sum)});$('themeBtn').addEventListener('click',()=>document.body.classList.toggle('light'));
 $('sideNav').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;document.querySelectorAll('#sideNav a').forEach(x=>x.classList.toggle('active',x===a));$('sideNav').classList.remove('mobile-open');$('mobileNavBtn').setAttribute('aria-expanded','false');$('mobileNavBtn').textContent='☰'});
-function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();initNcrRainfallMap();loadAll();loadSituationCenter();
+function tick(){ $('clock').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).format(new Date())}setInterval(tick,1000);tick();syncAppVersion();initMap();initNcrRainfallMap();initTropicalMap();loadAll();loadSituationCenter();
